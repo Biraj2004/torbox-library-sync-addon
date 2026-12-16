@@ -1,0 +1,55 @@
+<svg role="img" aria-labelledby="tb-title tb-desc" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480" width="960" height="480">
+  <title id="tb-title">Torbox Library Sync Addon Architecture &amp; Zero-Leak Playback</title>
+  <desc id="tb-desc">Stateless HKDF + AES-256-GCM configuration sealing, parallel TorBox namespace indexing, deterministic scene parser, and tokenized CDN playback redirect with zero API key exposure.</desc>
+  <defs>
+    <marker id="tb-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#2563eb"/>
+    </marker>
+    <marker id="tb-dark" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#0f172a"/>
+    </marker>
+  </defs>
+
+  <rect x="0" y="0" width="960" height="480" rx="16" fill="#0b0f17"/>
+  <rect x="16" y="16" width="928" height="448" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.5"/>
+
+  <text x="480" y="50" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="20" font-weight="700" fill="#f8fafc">Torbox Library Sync Addon — Zero-Leak Cloud Streamer</text>
+  <text x="480" y="72" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" fill="#94a3b8">HKDF + AES-256-GCM enc2_ config · Parallel Torrents / WebDL / Usenet · 302 CDN redirect</text>
+
+  <!-- Step 1: Client -->
+  <rect x="44" y="102" width="248" height="98" rx="10" fill="#172554" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="168" y="130" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#ffffff">Stremio &amp; Nuvio Clients</text>
+  <text x="168" y="152" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11.5" fill="#93c5fd">/enc2_&lt;sealed&gt;/stream/...</text>
+  <text x="168" y="174" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#bfdbfe">Zero raw keys in HTML, JSON or URLs</text>
+
+  <line x1="292" y1="151" x2="342" y2="151" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#tb-arr)"/>
+
+  <!-- Step 2: Addon Engine -->
+  <rect x="346" y="102" width="286" height="98" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+  <text x="489" y="128" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Addon Resolution Engine</text>
+  <text x="489" y="149" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#cbd5e1">1. HKDF decrypts token in RAM (20s SHA-256 cache)</text>
+  <text x="489" y="167" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#cbd5e1">2. Promise.allSettled(Torrents, WebDL, Usenet)</text>
+  <text x="489" y="185" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#93c5fd">3. Scene parser (&lt;1 ms) + auto IMDb tag</text>
+
+  <line x1="632" y1="151" x2="682" y2="151" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#tb-arr)"/>
+
+  <!-- Step 3: Safe Stream URL -->
+  <rect x="686" y="102" width="230" height="98" rx="10" fill="#1e293b" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="801" y="129" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#86efac">Safe /play Stream URL</text>
+  <text x="801" y="151" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="11" fill="#bbf7d0">/:config/play/:type/:id/:file</text>
+  <text x="801" y="174" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#dcfce7">Master TorBox API key stripped!</text>
+
+  <!-- Vertical Play Redirect Flow -->
+  <line x1="801" y1="200" x2="801" y2="246" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#tb-arr)"/>
+
+  <rect x="44" y="250" width="872" height="106" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+  <text x="68" y="278" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Playback Security Flow (/play -&gt; requestDirectDownloadUrl -&gt; 302 Signed CDN Link)</text>
+  <text x="68" y="302" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#cbd5e1">• Server fetches short-lived CDN URL using redirect=false (Authorization Bearer header; never handed back to external players).</text>
+  <text x="68" y="323" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#cbd5e1">• Returns HTTP 302 private no-store straight to TorBox edge CDN so VLC / ExoPlayer / Stremio Web never stores your API key.</text>
+  <text x="68" y="344" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#93c5fd">• Same-origin guard rejects cross-site /api/encrypt-config &amp; /api/test-key; HTML /configure never prefills .env secret values.</text>
+
+  <!-- Ecosystem Bar -->
+  <rect x="44" y="376" width="872" height="68" rx="10" fill="#172554" stroke="#2563eb" stroke-width="1.2"/>
+  <text x="68" y="405" font-family="'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="700" fill="#ffffff">Connected Open-Source Suite by Biraj Sarkar (GNU AGPLv3 / MIT)</text>
+  <text x="68" y="427" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#bfdbfe">UnifiedMeta (Metadata Gateway) · UnifiedPoster (Artwork &amp; Logos) · NuvioWebEnhanced · nuvio-google-search</text>
+</svg>

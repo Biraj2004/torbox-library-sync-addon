@@ -119,42 +119,27 @@ Severance.S01E03.In.Perpetuity.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-FLUX.mkv
 
 ---
 
-## Architecture & Metadata Waterfall
+## Architecture & Zero-Leak Security Flow
 
-```
-Stremio / Nuvio Client
-       │
-       ▼ GET /:config/stream/[movie|series]/:id.json
-┌────────────────────────────────────────────────────────┐
-│             Torbox Library Sync Addon                  │
-│                                                        │
-│  1. Config Unpacking:                                  │
-│     Extract TorBox key from AES-256-GCM URL or .env    │
-│                                                        │
-│  2. Concurrent Cloud Fetch:                            │
-│     Promise.allSettled([ Torrents, WebDL, Usenet ])    │
-│                                                        │
-│  3. Direct Cloud Tag Match (0ms Fast Path):            │
-│     Does any item carry tag == imdbId?                 │
-│     ├── Yes ──► Direct Stream Match                    │
-│     └── No  ──► Query Metadata Waterfall & Match       │
-│                                                        │
-│  4. 2-Tier Metadata Waterfall:                         │
-│     ├── Tier 1: Cinemeta (Free, Built-in, 0 key)       │
-│     └── Tier 2: MDBList API (Optional key fallback)    │
-│                                                        │
-│  5. Deterministic Scene Parser (< 1ms, Zero AI):       │
-│     Normalizes underscores, brackets, codecs, audio,   │
-│     languages, channels, and HDR formats               │
-│                                                        │
-│  6. Background Auto-Tagging:                           │
-│     Asynchronously writes "tt..." tag to TorBox        │
-│     (Subsequent requests match in < 1ms)               │
-└──────────────────────────┬─────────────────────────────┘
-                           │
-                           ▼ TorBox Permalink (redirect=true)
-                 Direct High-Speed CDN Stream
-```
+<p align="center">
+  <img src="public/architecture.svg" alt="Torbox Library Sync Addon Architecture Diagram" width="900" />
+</p>
+
+1. **HKDF + AES-256-GCM Sealed Config (`enc2_`):** User credentials are sealed server-side via same-origin `POST /api/encrypt-config` (`ENCRYPTION_KEY` env secret + random 12-byte IV). The server never injects `.env` secrets into HTML `<input>` elements or leaks raw salts into browser JavaScript.
+2. **Parallel Cloud Sync + SHA-256 Cache Isolation:** Queries Torrents, WebDL, and Usenet in parallel via `Promise.allSettled`, keying its 20-second burst cache by `sha256(apiKey)` rather than plaintext tokens.
+3. **Key-Stripped `/play/` Redirects:** `/stream/*.json` URLs route through `/:config/play/:mediaType/:itemId/:fileId` (or `/play/...` in `.env` mode), which fetches TorBox's temporary CDN URL (`redirect=false`) server-side and returns HTTP `302` (`Cache-Control: private, no-store`) — so your master TorBox API key never appears in player histories or external player intents.
+
+---
+
+## Ecosystem Projects by Biraj Sarkar
+
+| Project | Purpose | License |
+|---|---|---|
+| [**Torbox Library Sync Addon**](https://github.com/Biraj2004/torbox-library-sync-addon) (`this repository`) | Personal TorBox Torrent / WebDL / Usenet streamer for Stremio & Nuvio | `AGPL-3.0-or-later` |
+| [**UNI-Metadata-Sync (UnifiedMeta)**](https://github.com/Biraj2004/UNI-Metadata-Sync) | Cloudflare-native catalog & anime metadata gateway | `AGPL-3.0-or-later` |
+| [**UnifiedPoster**](https://github.com/Biraj2004/Unified-Poster--Addon) | Identity-first artwork, transparent `/logo` & `/thumbnail` engine | `AGPL-3.0-or-later` |
+| [**NuvioWebEnhanced**](https://github.com/Biraj2004/nuvio-web-enhanced) | Web media client with SWR manifests & aligned TMDB episode stills | Open Source |
+| [**nuvio-google-search**](https://github.com/Biraj2004/nuvio-google-search) | Google / DuckDuckGo / Brave search extension for Nuvio Web | `MIT` |
 
 ---
 
@@ -163,12 +148,11 @@ Stremio / Nuvio Client
 ### 1. Stateless Public Multi-Tenant Mode (Vercel)
 - Hosted at `https://torbox-library-sync-addon.vercel.app`.
 - **Zero Server Storage:** The server maintains no database and records no user API keys.
-- **Client-Side AES-256-GCM Encryption:** Keys are masked and encrypted inside browser memory using the Web Crypto API. The server only unpacks configuration in memory for the single active stream request.
+- **HKDF + AES-256-GCM + Key-Free `/play/`:** API keys stay sealed inside `enc2_` manifest tokens (`POST /api/encrypt-config`, same-origin checked) and never appear inside stream URLs sent to players.
 
 ### 2. Local / Single-User Zero-Config Mode (`.env`)
-- When self-hosting or developing locally, set `TORBOX_API_KEY` in `.env`.
-- The configuration page detects server environment variables automatically and presents an "Environment Configuration Loaded" status.
-- The root `/manifest.json` is immediately installable without requiring configuration tokens.
+- When self-hosting or developing locally, set `TORBOX_API_KEY` (and `ENCRYPTION_KEY`) in `.env`.
+- `/configure` detects server availability without printing plaintext keys in the HTML DOM, while `/manifest.json` works directly for Stremio/Nuvio.
 
 ---
 
@@ -179,6 +163,9 @@ For local hosting or dedicated instances:
 ```env
 # Server port (default: 7000)
 PORT=7000
+
+# Recommended: Server-side HKDF + AES-256-GCM sealing secret (64 hex chars)
+ENCRYPTION_KEY=your_64_char_hex_secret_here
 
 # TorBox API Key (from https://torbox.app/settings)
 TORBOX_API_KEY=your_torbox_api_key_here
@@ -253,9 +240,9 @@ The repository includes high-resolution, pixel-perfect brand assets ready for so
 
 ## Security & Privacy Highlights
 
-- **Stateless Isolation:** No user tokens, passwords, or personal account identifiers are stored on disk or in persistent caches.
-- **Web Crypto AES-256-GCM:** Manifest URLs use authenticated encryption with unique 12-byte initialization vectors (IVs).
-- Direct CDN Streaming: Streams utilize TorBox's official `redirect=true` permalinks (`/torrents/requestdl`, `/webdl/requestdl`, `/usenet/requestdl`), routing traffic directly between TorBox and your media player.
+- **Stateless Isolation:** No user tokens, passwords, or personal account identifiers are stored on disk or in persistent caches; `.env` secrets are never injected into HTML inputs.
+- **HKDF + AES-256-GCM (`enc2_`):** Manifest URLs use server-sealed authenticated encryption with unique 12-byte initialization vectors (IVs) and same-origin write checks.
+- **Key-Free `/play/` CDN Redirects:** Stream URLs point to `/:config/play/...` (or `/play/...` in `.env` mode), which requests TorBox's temporary CDN link (`redirect=false`) server-side and returns `302` without ever placing your TorBox API key in Stremio or external player URLs.
 - See [SECURITY.md](SECURITY.md) for vulnerability disclosure and open-source license enforcement policies.
 
 ---

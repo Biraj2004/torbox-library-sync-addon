@@ -6,12 +6,13 @@ import {
   getMyList,
   pickMainMovieFile,
   matchTorboxFileForEpisode,
-  buildStreamUrl,
+  requestDirectDownloadUrl,
   formatBytes,
   editTorrentTags,
   hasTag,
   mergeTags,
   testTorboxKey,
+  TorBoxMediaType,
   TorBoxTorrent,
 } from "./torbox";
 import { parseRelease, titlesMatch, formatStreamDescription, extractCleanFileName } from "./parser";
@@ -21,6 +22,7 @@ import { testTVDBKey } from "./tvdb";
 import {
   AddonConfig,
   ADDON_NAME,
+  buildConfigureViewStatus,
   decodeConfig,
   encryptConfig,
   getDefaultConfig,
@@ -65,8 +67,8 @@ async function persistImdbTag(
     const updatedTags = mergeTags(torrent, imdbId);
     await editTorrentTags(torboxApiKey, torrent.id, updatedTags, torrent.mediaType);
     torrent.tags = updatedTags;
-  } catch (err) {
-    console.error(`Failed to auto-tag item ${torrent.id}:`, err);
+  } catch {
+    console.error(`Failed to auto-tag item ${torrent.id}`);
   } finally {
     inFlightTagging.delete(key);
   }
@@ -97,10 +99,47 @@ async function resolveMetadata(
   return null;
 }
 
+function resolveBaseOrigin(req: Request): string {
+  const protoHeader = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim();
+  const rawHost =
+    (req.headers["x-forwarded-host"] as string | undefined)?.split(",")[0]?.trim() ||
+    req.get("host") ||
+    "";
+  const safeHost = /^[a-z0-9.-]+(?::\d{1,5})?$/i.test(rawHost) ? rawHost : "";
+  const proto = protoHeader === "http" || protoHeader === "https" ? protoHeader : req.protocol || "https";
+  return safeHost ? `${proto}://${safeHost}` : "https://torbox-library-sync-addon.vercel.app";
+}
+
+function isSameOriginWriteRequest(req: Request): boolean {
+  const fetchSite = req.headers["sec-fetch-site"];
+  if (typeof fetchSite === "string" && fetchSite !== "same-origin" && fetchSite !== "none") {
+    return false;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin === "string" && origin.trim().length > 0) {
+    return origin === resolveBaseOrigin(req);
+  }
+  return true;
+}
+
+function buildPlayProxyUrl(
+  baseOrigin: string,
+  configSegment: string | undefined,
+  mediaType: TorBoxMediaType,
+  itemId: number,
+  fileId: number,
+): string {
+  const cleanOrigin = baseOrigin.replace(/\/+$/, "");
+  const prefix = configSegment ? `/${encodeURIComponent(configSegment)}` : "";
+  return `${cleanOrigin}${prefix}/play/${mediaType}/${itemId}/${fileId}`;
+}
+
 async function handleStream(
   config: AddonConfig,
   type: string,
   id: string,
+  baseOrigin: string,
+  configSegment?: string,
 ): Promise<{ streams: Stream[]; cacheMaxAge?: number }> {
   if (type !== "movie" && type !== "series") {
     return { streams: [] };
@@ -210,7 +249,7 @@ async function handleStream(
       streams.push({
         name: streamName,
         title: streamDescription,
-        url: buildStreamUrl(config.torboxApiKey, torrent.id, file.id, torrent.mediaType),
+        url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
         behaviorHints: {
           notWebReady: !isWebReady,
           filename: cleanFileName,
@@ -258,7 +297,7 @@ async function handleStream(
       streams.push({
         name: streamName,
         title: streamDescription,
-        url: buildStreamUrl(config.torboxApiKey, torrent.id, file.id, torrent.mediaType),
+        url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
         behaviorHints: {
           notWebReady: !isWebReady,
           filename: cleanFileName,
@@ -296,7 +335,25 @@ app.use((req, _res, next) => {
   next();
 });
 
-app.use(express.json());
+app.use(express.json({ limit: "16kb" }));
+
+// Apply security and anti-caching headers before static or API routes.
+app.use((req, res, next) => {
+  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Access-Control-Allow-Headers", "*");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  if (!/\.(?:png|svg|ico|webmanifest)$/i.test(req.path)) {
+    res.setHeader(
+      "Cache-Control",
+      "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0"
+    );
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+  }
+  next();
+});
 
 // Robust public directory resolution supporting ts-node, compiled dist, and Vercel serverless
 const candidatePublicDirs = [
@@ -346,41 +403,31 @@ app.get("/:config/logo.svg", (_req, res) => res.redirect("/logo.svg"));
 app.get("/:config/logo.png", (_req, res) => res.redirect("/logo.png"));
 app.get("/:config/og-image.png", (_req, res) => res.redirect("/og-image.png"));
 
-app.use((_req, res, next) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Headers", "*");
-  res.setHeader(
-    "Cache-Control",
-    "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0"
-  );
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("Referrer-Policy", "no-referrer");
-  next();
-});
-
 app.get("/", (_req, res) => res.redirect(301, "/configure"));
 
 app.get("/configure", (_req, res) => {
   const defaultCfg = getDefaultConfig();
-  res.type("html").send(configurePage(defaultCfg));
+  res.type("html").send(configurePage(buildConfigureViewStatus(defaultCfg)));
 });
 
-// Endpoint to live-test API keys (TorBox, MDBList, TVDB) using encrypted token or raw key
+// Endpoint to live-test API keys (TorBox, MDBList, TVDB) via same-origin POST (never URLs)
 app.post("/api/test-key", async (req, res) => {
+  if (!isSameOriginWriteRequest(req)) {
+    res.status(403).json({ valid: false, error: "Cross-origin requests are not allowed" });
+    return;
+  }
   const { apiKey, token, service = "torbox" } = req.body || {};
   let targetKey = "";
 
-  if (typeof token === "string" && token.trim()) {
+  if (typeof apiKey === "string" && apiKey.trim()) {
+    targetKey = apiKey.trim();
+  } else if (typeof token === "string" && token.trim()) {
     const decoded = decodeConfig(token.trim());
     if (decoded) {
       if (service === "torbox") targetKey = decoded.torboxApiKey;
       else if (service === "mdblist") targetKey = decoded.mdblistApiKey || "";
       else if (service === "tvdb") targetKey = decoded.tvdbApiKey || "";
     }
-  } else if (typeof apiKey === "string" && apiKey.trim()) {
-    targetKey = apiKey.trim();
   }
 
   if (!targetKey) {
@@ -404,8 +451,12 @@ app.post("/api/test-key", async (req, res) => {
   }
 });
 
-// Endpoint to dynamically encrypt user configuration into an opaque AES-256-GCM token
+// Endpoint to dynamically encrypt user configuration into a server-sealed HKDF + AES-256-GCM token
 app.post("/api/encrypt-config", (req, res) => {
+  if (!isSameOriginWriteRequest(req)) {
+    res.status(403).json({ error: "Cross-origin requests are not allowed" });
+    return;
+  }
   const { torboxApiKey, mdblistApiKey, tvdbApiKey } = req.body || {};
   if (!torboxApiKey || typeof torboxApiKey !== "string" || !torboxApiKey.trim()) {
     res.status(400).json({ error: "Missing TorBox API key" });
@@ -419,10 +470,41 @@ app.post("/api/encrypt-config", (req, res) => {
   res.json({ token });
 });
 
+async function handlePlayRedirect(config: AddonConfig, req: Request, res: Response): Promise<void> {
+  const { mediaType, itemId, fileId } = req.params;
+  if (mediaType !== "torrent" && mediaType !== "webdl" && mediaType !== "usenet") {
+    res.status(400).json({ error: "Invalid media type" });
+    return;
+  }
+  const numItemId = Number(itemId);
+  const numFileId = Number(fileId);
+  if (!Number.isSafeInteger(numItemId) || numItemId <= 0 || !Number.isSafeInteger(numFileId) || numFileId < 0) {
+    res.status(400).json({ error: "Invalid file identifier" });
+    return;
+  }
+  const cdnUrl = await requestDirectDownloadUrl(config.torboxApiKey, numItemId, numFileId, mediaType);
+  if (!cdnUrl) {
+    res.status(502).json({ error: "Failed to resolve TorBox download link" });
+    return;
+  }
+  res.setHeader("Cache-Control", "private, no-store, max-age=0");
+  res.redirect(302, cdnUrl);
+}
+
 // Root manifest endpoint
 app.get("/manifest.json", (_req, res) => {
   const defaultCfg = getDefaultConfig();
   res.json(buildManifest(!!defaultCfg));
+});
+
+// Root playback redirect for self-hosted instances using .env (master key never exposed in URLs)
+app.get("/play/:mediaType/:itemId/:fileId", async (req, res) => {
+  const defaultCfg = getDefaultConfig();
+  if (!defaultCfg) {
+    res.status(403).json({ error: "Addon not configured" });
+    return;
+  }
+  await handlePlayRedirect(defaultCfg, req, res);
 });
 
 // Root stream endpoint for self-hosted instances using .env
@@ -433,10 +515,10 @@ app.get("/stream/:type/:id.json", async (req, res) => {
     return;
   }
   try {
-    const result = await handleStream(defaultCfg, req.params.type, req.params.id);
+    const result = await handleStream(defaultCfg, req.params.type, req.params.id, resolveBaseOrigin(req));
     res.json(result);
-  } catch (err) {
-    console.error("Default stream handler error:", err);
+  } catch {
+    console.error("Default stream handler error");
     res.json({ streams: [] });
   }
 });
@@ -468,20 +550,31 @@ function withConfig(req: Request, res: Response, next: NextFunction): void {
 }
 
 app.get("/:config/configure", (req, res) => {
-  res.type("html").send(configurePage(decodeConfig(req.params.config)));
+  res.type("html").send(configurePage(buildConfigureViewStatus(decodeConfig(req.params.config))));
 });
 
 app.get("/:config/manifest.json", withConfig, (_req, res) => {
   res.json(buildManifest(true));
 });
 
+app.get("/:config/play/:mediaType/:itemId/:fileId", withConfig, async (req, res) => {
+  const config = res.locals.config as AddonConfig;
+  await handlePlayRedirect(config, req, res);
+});
+
 app.get("/:config/stream/:type/:id.json", withConfig, async (req, res) => {
   const config = res.locals.config as AddonConfig;
   try {
-    const result = await handleStream(config, req.params.type, req.params.id);
+    const result = await handleStream(
+      config,
+      req.params.type,
+      req.params.id,
+      resolveBaseOrigin(req),
+      req.params.config,
+    );
     res.json(result);
-  } catch (err) {
-    console.error("Stream handler error:", err);
+  } catch {
+    console.error("Stream handler error");
     res.json({ streams: [] });
   }
 });

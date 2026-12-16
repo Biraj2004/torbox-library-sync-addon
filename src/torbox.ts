@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import { isSampleOrJunk, isVideoFile, matchEpisodeInFile } from "./parser";
 
 const API_BASE = "https://api.torbox.app/v1/api";
@@ -55,21 +56,26 @@ function pruneCache() {
   }
 }
 
+function cacheKeyFor(apiKey: string): string {
+  return crypto.createHash("sha256").update(apiKey).digest("hex");
+}
+
 /**
  * Retrieves the user's active TorBox torrents, web downloads, and usenet items
- * in parallel with an in-memory 20-second cache and concurrent in-flight request deduplication.
+ * in parallel with an in-memory 20-second cache keyed by SHA-256 digest (never plaintext API key).
  */
 export async function getMyList(
   apiKey: string,
   forceFresh = false,
 ): Promise<TorBoxTorrent[]> {
-  const cached = listCache.get(apiKey);
+  const keyHash = cacheKeyFor(apiKey);
+  const cached = listCache.get(keyHash);
   if (!forceFresh && cached && Date.now() - cached.at < CACHE_TTL_MS) {
     return cached.data;
   }
 
-  // Deduplicate simultaneous in-flight network requests for the same API key
-  const pending = inFlightRequests.get(apiKey);
+  // Deduplicate simultaneous in-flight network requests for the same API key digest
+  const pending = inFlightRequests.get(keyHash);
   if (!forceFresh && pending) {
     return pending;
   }
@@ -136,14 +142,14 @@ export async function getMyList(
       }
 
       pruneCache();
-      listCache.set(apiKey, { at: Date.now(), data: allItems });
+      listCache.set(keyHash, { at: Date.now(), data: allItems });
       return allItems;
     } finally {
-      inFlightRequests.delete(apiKey);
+      inFlightRequests.delete(keyHash);
     }
   })();
 
-  inFlightRequests.set(apiKey, fetchPromise);
+  inFlightRequests.set(keyHash, fetchPromise);
   return fetchPromise;
 }
 
@@ -317,4 +323,39 @@ export function buildStreamUrl(
     return `${API_BASE}/usenet/requestdl?token=${encKey}&usenet_id=${itemId}&file_id=${fileId}&redirect=true`;
   }
   return `${API_BASE}/torrents/requestdl?token=${encKey}&torrent_id=${itemId}&file_id=${fileId}&redirect=true`;
+}
+
+/**
+ * Resolves a short-lived TorBox signed CDN URL via redirect=false so master API keys
+ * never appear in Stremio/Nuvio /stream/*.json payloads or external video player histories.
+ */
+export async function requestDirectDownloadUrl(
+  apiKey: string,
+  itemId: number,
+  fileId: number,
+  mediaType: TorBoxMediaType = "torrent",
+): Promise<string | null> {
+  const encKey = encodeURIComponent(apiKey);
+  const endpoint =
+    mediaType === "webdl"
+      ? `${API_BASE}/webdl/requestdl?token=${encKey}&web_id=${itemId}&webdl_id=${itemId}&file_id=${fileId}&redirect=false`
+      : mediaType === "usenet"
+        ? `${API_BASE}/usenet/requestdl?token=${encKey}&usenet_id=${itemId}&file_id=${fileId}&redirect=false`
+        : `${API_BASE}/torrents/requestdl?token=${encKey}&torrent_id=${itemId}&file_id=${fileId}&redirect=false`;
+
+  try {
+    const res = await fetch(endpoint, {
+      headers: { Authorization: `Bearer ${apiKey}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { success?: boolean; data?: string };
+    if (!json.success || typeof json.data !== "string") return null;
+    const parsed = new URL(json.data);
+    if (parsed.protocol !== "https:") return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
 }

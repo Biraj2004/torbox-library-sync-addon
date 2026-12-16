@@ -6,14 +6,12 @@
 
 1. **No Database or Persistent Storage:**
    The server has no database, file cache, session store, or cookie mechanism for user credentials.
-2. **Client-Side Configuration Encoding:**
-   API keys entered on the `/configure` page are encrypted or encoded directly into the unique manifest URL path (e.g. `/:config/manifest.json`). The server extracts the configuration only in-memory to execute the specific stream request and never saves it to persistent storage.
-3. **Multi-Tenant Key Isolation:**
-   When hosted publicly on Vercel (`https://torbox-library-sync-addon.vercel.app`), the host does not share or expose any API keys. Each user enters their own TorBox API key. Requests made by user A only ever access user A's TorBox account.
-4. **Zero-Storage on Reload:**
-   The configuration page explicitly uses `autocomplete="off"` and does not use `localStorage` or `sessionStorage`. Reloading the page in a browser instantly clears all form inputs.
-5. **Direct Permalinks:**
-   Streaming links are generated as direct 302 HTTP redirects using TorBox's official permalinks, ensuring media traffic flows directly between the user's client and TorBox's high-speed CDN.
+2. **Server-Sealed `enc2_` Configuration Tokens:**
+   API keys entered on `/configure` are sealed server-side via same-origin `POST /api/encrypt-config` (`HKDF-SHA-256` + `AES-256-GCM`) into opaque `enc2_` manifest tokens. No `.env` keys are rendered in HTML `<input>` values, and no encryption salts are exposed to client JavaScript.
+3. **Key-Stripped `/play/` CDN Redirects:**
+   `/stream/*.json` payloads never embed your raw `TORBOX_API_KEY`. Stream links use `/:config/play/:mediaType/:itemId/:fileId` (or `/play/...` for single-user `.env` instances), which resolves a temporary signed CDN link from TorBox server-side (`redirect=false`) and returns an HTTP `302` (`Cache-Control: private, no-store`).
+4. **Multi-Tenant Key Isolation:**
+   When hosted publicly on Vercel (`https://torbox-library-sync-addon.vercel.app`), the host does not share or expose any API keys, caches item lists keyed strictly by `sha256(apiKey)`, and rejects cross-origin `POST /api/*` requests with `403`.
 
 ---
 

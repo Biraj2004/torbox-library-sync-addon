@@ -1,13 +1,17 @@
-import { AddonConfig, ADDON_NAME, encryptConfig } from "./config";
+import { ADDON_NAME, ConfigureViewStatus } from "./config";
 
-function esc(v: string | undefined): string {
-  return (v ?? "").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-}
-
-export function configurePage(config: AddonConfig | null): string {
-  const cfg = config ?? { torboxApiKey: "" };
-  const hasEnvKeys = Boolean(cfg.torboxApiKey);
-  const initialEncryptedToken = hasEnvKeys ? encryptConfig(cfg) : "";
+export function configurePage(status?: ConfigureViewStatus): string {
+  const hasEnvKeys = Boolean(status?.hasEnvOrToken);
+  const initialEncryptedToken = status?.initialEncryptedToken ?? "";
+  const torboxPlaceholder = status?.hasTorbox
+    ? "Configured securely in session (enter new key to replace)"
+    : "Paste your TorBox API token";
+  const mdblistPlaceholder = status?.hasMdblist
+    ? "Configured securely in session (enter new key to replace)"
+    : "Optional MDBList API key";
+  const tvdbPlaceholder = status?.hasTvdb
+    ? "Configured securely in session (enter new key to replace)"
+    : "Optional TVDB API key";
 
   return `<!doctype html>
 <html lang="en">
@@ -691,7 +695,7 @@ export function configurePage(config: AddonConfig | null): string {
       </div>
       <div class="field-desc">Your personal token from torbox.app/settings</div>
       <div class="input-wrapper">
-        <input id="torbox" type="text" class="key-input" spellcheck="false" placeholder="Paste your TorBox API token" value="${esc(cfg.torboxApiKey)}" autocomplete="off" autocorrect="off" autocapitalize="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" />
+        <input id="torbox" type="text" class="key-input" spellcheck="false" placeholder="${torboxPlaceholder}" value="" autocomplete="off" autocorrect="off" autocapitalize="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" />
         <button type="button" class="btn-icon" id="toggleTorboxBtn" title="Show or hide key" aria-label="Show or hide TorBox key">
           <svg viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/></svg>
         </button>
@@ -708,7 +712,7 @@ export function configurePage(config: AddonConfig | null): string {
       </div>
       <div class="field-desc">Used for alternative titles, international releases, and fuzzy searches</div>
       <div class="input-wrapper">
-        <input id="mdblist" type="text" class="key-input" spellcheck="false" placeholder="Optional MDBList API key" value="${esc(cfg.mdblistApiKey)}" autocomplete="off" autocorrect="off" autocapitalize="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" />
+        <input id="mdblist" type="text" class="key-input" spellcheck="false" placeholder="${mdblistPlaceholder}" value="" autocomplete="off" autocorrect="off" autocapitalize="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" />
         <button type="button" class="btn-icon" id="toggleMdblistBtn" title="Show or hide key" aria-label="Show or hide MDBList key">
           <svg viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/></svg>
         </button>
@@ -725,7 +729,7 @@ export function configurePage(config: AddonConfig | null): string {
       </div>
       <div class="field-desc">Used for TV series season packs and complex episode mapping</div>
       <div class="input-wrapper">
-        <input id="tvdb" type="text" class="key-input" spellcheck="false" placeholder="Optional TVDB API key" value="${esc(cfg.tvdbApiKey)}" autocomplete="off" autocorrect="off" autocapitalize="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" />
+        <input id="tvdb" type="text" class="key-input" spellcheck="false" placeholder="${tvdbPlaceholder}" value="" autocomplete="off" autocorrect="off" autocapitalize="off" data-1p-ignore="true" data-lpignore="true" data-form-type="other" />
         <button type="button" class="btn-icon" id="toggleTvdbBtn" title="Show or hide key" aria-label="Show or hide TVDB key">
           <svg viewBox="0 0 16 16"><path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8zM1.173 8a13.133 13.133 0 0 1 1.66-2.043C4.12 4.668 5.88 3.5 8 3.5c2.12 0 3.879 1.168 5.168 2.457A13.133 13.133 0 0 1 14.828 8c-.058.087-.122.183-.195.288-.335.48-.83 1.12-1.465 1.755C11.879 11.332 10.119 12.5 8 12.5c-2.12 0-3.879-1.168-5.168-2.457A13.134 13.134 0 0 1 1.172 8z"/><path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0z"/></svg>
         </button>
@@ -775,11 +779,15 @@ export function configurePage(config: AddonConfig | null): string {
   <div class="footer-credits">
     <span>Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a></span>
     <span class="sep">•</span>
+    <a href="https://github.com/Biraj2004/UNI-Metadata-Sync" target="_blank" rel="noopener noreferrer">UnifiedMeta</a>
+    <span class="sep">•</span>
+    <a href="https://github.com/Biraj2004/Unified-Poster--Addon" target="_blank" rel="noopener noreferrer">UnifiedPoster</a>
+    <span class="sep">•</span>
+    <a href="https://github.com/Biraj2004/nuvio-web-enhanced" target="_blank" rel="noopener noreferrer">Nuvio Web</a>
+    <span class="sep">•</span>
     <a href="https://github.com/Biraj2004/torbox-library-sync-addon" target="_blank" rel="noopener noreferrer">Source Code</a>
     <span class="sep">•</span>
     <a href="https://github.com/Biraj2004/torbox-library-sync-addon/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GNU AGPLv3</a>
-    <span class="sep">•</span>
-    <a href="https://torbox.app" target="_blank" rel="noopener noreferrer">TorBox Cloud</a>
   </div>
 </div>
 
@@ -787,9 +795,8 @@ export function configurePage(config: AddonConfig | null): string {
 (function() {
   'use strict';
 
-  var MASTER_SALT = "torbox-library-sync-addon-v2-master-secret-salt-2026";
-  var cachedCryptoKey = null;
   var currentToken = ${JSON.stringify(initialEncryptedToken)};
+  var initialServerToken = currentToken;
   var debounceTimer = null;
 
   function cleanInput(val) {
@@ -797,59 +804,8 @@ export function configurePage(config: AddonConfig | null): string {
     return val.trim().replace(/^["']|["']$/g, "").trim();
   }
 
-  function bufferToBase64Url(uint8) {
-    var binary = '';
-    for (var i = 0; i < uint8.length; i++) {
-      binary += String.fromCharCode(uint8[i]);
-    }
-    return btoa(binary)
-      .split('+').join('-')
-      .split('/').join('_')
-      .replace(/=+$/, '');
-  }
-
-  async function getCryptoKey() {
-    if (cachedCryptoKey) return cachedCryptoKey;
-    var saltBytes = new TextEncoder().encode(MASTER_SALT);
-    var hash = await window.crypto.subtle.digest('SHA-256', saltBytes);
-    cachedCryptoKey = await window.crypto.subtle.importKey(
-      'raw',
-      hash,
-      { name: 'AES-GCM' },
-      false,
-      ['encrypt']
-    );
-    return cachedCryptoKey;
-  }
-
-  // 100% Client-side AES-256-GCM token generator: ZERO keystroke network calls
-  async function encryptConfigClient(cfg) {
-    try {
-      if (window.crypto && window.crypto.subtle) {
-        var key = await getCryptoKey();
-        var payload = JSON.stringify(cfg);
-        var data = new TextEncoder().encode(payload);
-        var iv = window.crypto.getRandomValues(new Uint8Array(12));
-        var encryptedBuf = await window.crypto.subtle.encrypt(
-          { name: 'AES-GCM', iv: iv, tagLength: 128 },
-          key,
-          data
-        );
-        var totalLen = encryptedBuf.byteLength;
-        var ciphertext = new Uint8Array(encryptedBuf.slice(0, totalLen - 16));
-        var tag = new Uint8Array(encryptedBuf.slice(totalLen - 16));
-
-        var packed = new Uint8Array(1 + 12 + 16 + ciphertext.length);
-        packed[0] = 1;
-        packed.set(iv, 1);
-        packed.set(tag, 13);
-        packed.set(ciphertext, 29);
-
-        return 'enc_' + bufferToBase64Url(packed);
-      }
-    } catch (e) {}
-
-    // Fallback if browser lacks WebCrypto
+  // Seal credentials server-side via same-origin HKDF + AES-256-GCM (zero encryption secret in client HTML)
+  async function encryptConfigServer(cfg) {
     try {
       var res = await fetch('/api/encrypt-config', {
         method: 'POST',
@@ -894,6 +850,15 @@ export function configurePage(config: AddonConfig | null): string {
     var copyBtn = document.getElementById('copyUrlBtn');
 
     if (!torbox) {
+      if (initialServerToken) {
+        currentToken = initialServerToken;
+        urlBox.textContent = manifestUrl(currentToken);
+        urlBox.className = 'url-box active';
+        installStremio.disabled = false;
+        installNuvio.disabled = false;
+        copyBtn.disabled = false;
+        return;
+      }
       currentToken = "";
       urlBox.textContent = 'Enter your TorBox API key to generate an installable link...';
       urlBox.className = 'url-box';
@@ -909,7 +874,7 @@ export function configurePage(config: AddonConfig | null): string {
       tvdbApiKey: tvdb || undefined
     };
 
-    var token = await encryptConfigClient(cfg);
+    var token = await encryptConfigServer(cfg);
     if (token) {
       currentToken = token;
       var fullUrl = manifestUrl(currentToken);
@@ -923,7 +888,7 @@ export function configurePage(config: AddonConfig | null): string {
 
   function scheduleRefresh() {
     clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(refresh, 60);
+    debounceTimer = setTimeout(refresh, 240);
   }
 
   ['torbox', 'mdblist', 'tvdb'].forEach(function(id) {
@@ -940,7 +905,7 @@ export function configurePage(config: AddonConfig | null): string {
     var statusEl = document.getElementById(statusId);
     var btn = document.getElementById(btnId);
 
-    if (!key) {
+    if (!key && !initialServerToken) {
       statusEl.textContent = 'Please enter an API key first.';
       statusEl.className = 'test-status error';
       return;
@@ -951,16 +916,9 @@ export function configurePage(config: AddonConfig | null): string {
     statusEl.className = 'test-status';
 
     try {
-      // Encrypt key in-memory before sending so plain key is never in Network tab
-      var testPayload = {};
-      if (serviceName === 'torbox') testPayload.torboxApiKey = key;
-      else if (serviceName === 'mdblist') testPayload = { torboxApiKey: 'test', mdblistApiKey: key };
-      else if (serviceName === 'tvdb') testPayload = { torboxApiKey: 'test', tvdbApiKey: key };
-
-      var token = await encryptConfigClient(testPayload);
-      var reqBody = token
-        ? JSON.stringify({ token: token, service: serviceName })
-        : JSON.stringify({ apiKey: key, service: serviceName });
+      var reqBody = key
+        ? JSON.stringify({ apiKey: key, service: serviceName })
+        : JSON.stringify({ token: initialServerToken, service: serviceName });
 
       var res = await fetch('/api/test-key', {
         method: 'POST',
