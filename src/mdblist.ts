@@ -3,6 +3,7 @@ const MDBLIST_BASE = "https://mdblist.com/api";
 export interface MDBListHit {
   id?: number;
   title: string;
+  originalTitle?: string;
   year?: number;
   imdbid?: string;
   tmdbid?: number;
@@ -21,7 +22,7 @@ export async function testMDBListKey(
   }
   try {
     const url = `${MDBLIST_BASE}/?apikey=${encodeURIComponent(apiKey.trim())}&s=Dune&m=movie`;
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(5_000) });
     if (!res.ok) {
       return { valid: false, error: `MDBList HTTP ${res.status}` };
     }
@@ -35,6 +36,67 @@ export async function testMDBListKey(
   }
 }
 
+/**
+ * Exact lookup on MDBList by IMDb ID (?i=tt...) or TMDB ID (?tm=...&m=movie|show).
+ * Returns title, original_title, year, and cross-mapped IMDb/TMDB IDs.
+ */
+export async function getMDBListById(
+  apiKey: string,
+  type: "movie" | "series",
+  ids: { imdbId?: string; tmdbId?: string },
+): Promise<MDBListHit | null> {
+  const cleanKey = apiKey?.trim();
+  if (!cleanKey || (!ids.imdbId && !ids.tmdbId)) return null;
+
+  const mType = type === "series" ? "show" : "movie";
+  const cacheKey = `id:${mType}:${ids.imdbId ?? ""}:${ids.tmdbId ?? ""}`;
+  const cached = mdblistCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < TTL_MS) {
+    return cached.hit;
+  }
+
+  try {
+    const url = ids.imdbId
+      ? `${MDBLIST_BASE}/?apikey=${encodeURIComponent(cleanKey)}&i=${encodeURIComponent(ids.imdbId)}`
+      : `${MDBLIST_BASE}/?apikey=${encodeURIComponent(cleanKey)}&tm=${encodeURIComponent(ids.tmdbId!)}&m=${mType}`;
+
+    const res = await fetch(url, { signal: AbortSignal.timeout(4_500) });
+    if (!res.ok) return null;
+
+    const data = (await res.json()) as {
+      response?: boolean | string;
+      error?: string;
+      title?: string;
+      original_title?: string;
+      year?: number;
+      imdbid?: string;
+      tmdbid?: number;
+      tvdbid?: number;
+      type?: string;
+    };
+
+    if (data.response === false || data.response === "False" || data.error || !data.title) {
+      mdblistCache.set(cacheKey, { hit: null, at: Date.now() });
+      return null;
+    }
+
+    const hit: MDBListHit = {
+      title: data.title,
+      originalTitle: data.original_title || undefined,
+      year: data.year,
+      imdbid: data.imdbid,
+      tmdbid: data.tmdbid,
+      tvdbid: data.tvdbid,
+      type: data.type,
+    };
+
+    mdblistCache.set(cacheKey, { hit, at: Date.now() });
+    return hit;
+  } catch {
+    return null;
+  }
+}
+
 export async function searchMDBList(
   apiKey: string,
   type: "movie" | "series",
@@ -43,6 +105,11 @@ export async function searchMDBList(
 ): Promise<MDBListHit | null> {
   const cleanKey = apiKey?.trim();
   if (!cleanKey) return null;
+
+  // Redirect accidental ID queries to the proper exact ID endpoint
+  if (/^tt\d+$/i.test(title.trim())) {
+    return getMDBListById(cleanKey, type, { imdbId: title.trim() });
+  }
 
   const mType = type === "series" ? "show" : "movie";
   const cacheKey = `${mType}:${title}:${year ?? ""}`;
@@ -57,7 +124,7 @@ export async function searchMDBList(
       url += `&y=${year}`;
     }
 
-    const res = await fetch(url);
+    const res = await fetch(url, { signal: AbortSignal.timeout(4_500) });
     if (!res.ok) return null;
 
     const data = (await res.json()) as {

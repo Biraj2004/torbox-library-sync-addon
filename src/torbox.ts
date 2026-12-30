@@ -42,8 +42,10 @@ interface UserMeResponse {
 }
 
 const listCache = new Map<string, { at: number; data: TorBoxTorrent[] }>();
+const lastForceRefresh = new Map<string, number>();
 const inFlightRequests = new Map<string, Promise<TorBoxTorrent[]>>();
 const CACHE_TTL_MS = 20_000; // 20s cache for burst protection and near-instant responsiveness
+const FORCE_REFRESH_COOLDOWN_MS = 30_000; // Limit bypass_cache=true retries to at most 1 per 30s per key
 const MAX_CACHE_ENTRIES = 500;
 
 function pruneCache() {
@@ -54,10 +56,63 @@ function pruneCache() {
       listCache.delete(key);
     }
   }
+  for (const [key, at] of lastForceRefresh.entries()) {
+    if (now - at > FORCE_REFRESH_COOLDOWN_MS * 2) {
+      lastForceRefresh.delete(key);
+    }
+  }
 }
 
 function cacheKeyFor(apiKey: string): string {
   return crypto.createHash("sha256").update(apiKey).digest("hex");
+}
+
+export function canForceRefresh(apiKey: string): boolean {
+  const keyHash = cacheKeyFor(apiKey);
+  const last = lastForceRefresh.get(keyHash) ?? 0;
+  return Date.now() - last >= FORCE_REFRESH_COOLDOWN_MS;
+}
+
+/**
+ * Checks if a TorBox item has an active, ready file (filters out actively failing/missing WebDLs).
+ */
+export function isItemReady(item: TorBoxTorrent): boolean {
+  if (item.download_present === false) return false;
+  return true;
+}
+
+/**
+ * Collects all non-junk release name candidates from both the parent TorBox job name
+ * and internal video filenames/short_names (essential for PixelDrain / DDL WebDLs).
+ */
+export function getCandidateReleaseStrings(item: TorBoxTorrent): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+
+  const push = (val?: string) => {
+    const clean = val?.trim();
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push(clean);
+  };
+
+  push(item.name);
+
+  const files = item.files ?? [];
+  const sorted = [...files]
+    .filter((f) => isVideoFile(f.short_name || f.name) && !isSampleOrJunk(f.name, f.size))
+    .sort((a, b) => (b.size || 0) - (a.size || 0));
+
+  for (const f of sorted) {
+    push(f.short_name);
+    push(f.name);
+  }
+  for (const f of files) {
+    push(f.short_name);
+    push(f.name);
+  }
+
+  return out;
 }
 
 /**
@@ -72,6 +127,10 @@ export async function getMyList(
   const cached = listCache.get(keyHash);
   if (!forceFresh && cached && Date.now() - cached.at < CACHE_TTL_MS) {
     return cached.data;
+  }
+
+  if (forceFresh) {
+    lastForceRefresh.set(keyHash, Date.now());
   }
 
   // Deduplicate simultaneous in-flight network requests for the same API key digest
@@ -101,7 +160,7 @@ export async function getMyList(
             allItems.push({
               ...t,
               mediaType: "torrent",
-              files: t.files && t.files.length > 0 ? t.files : [{ id: 1, name: t.name, size: t.size }],
+              files: t.files && t.files.length > 0 ? t.files : [{ id: 0, name: t.name, size: t.size }],
             });
           }
         } catch (e) {
@@ -109,7 +168,7 @@ export async function getMyList(
         }
       }
 
-      // 2. Process Web Downloads (DDL / WebDL)
+      // 2. Process Web Downloads (DDL / WebDL — single-file default id in TorBox API is 0)
       if (webdlRes.status === "fulfilled" && webdlRes.value.ok) {
         try {
           const json = (await webdlRes.value.json()) as MyListResponse;
@@ -117,7 +176,7 @@ export async function getMyList(
             allItems.push({
               ...w,
               mediaType: "webdl",
-              files: w.files && w.files.length > 0 ? w.files : [{ id: 1, name: w.name, size: w.size }],
+              files: w.files && w.files.length > 0 ? w.files : [{ id: 0, name: w.name, size: w.size }],
             });
           }
         } catch (e) {
@@ -133,7 +192,7 @@ export async function getMyList(
             allItems.push({
               ...u,
               mediaType: "usenet",
-              files: u.files && u.files.length > 0 ? u.files : [{ id: 1, name: u.name, size: u.size }],
+              files: u.files && u.files.length > 0 ? u.files : [{ id: 0, name: u.name, size: u.size }],
             });
           }
         } catch (e) {
@@ -195,7 +254,8 @@ export function expandTags(tags?: string[]): string[] {
 }
 
 export function hasTag(torrent: TorBoxTorrent, tag: string): boolean {
-  return expandTags(torrent.tags).includes(tag);
+  const lower = tag.toLowerCase();
+  return expandTags(torrent.tags).some((t) => t.toLowerCase() === lower);
 }
 
 const IMDB_RE = /^tt\d+$/;
@@ -242,7 +302,7 @@ export async function editTorrentTags(
       },
       body: JSON.stringify(bodyPayload),
     });
-  } catch (err) {
+  } catch {
     // Non-blocking: background tagging failure should never affect streaming
   }
 }
@@ -256,10 +316,11 @@ export function pickMainMovieFile(torrent: TorBoxTorrent): TorBoxFile | undefine
 
   // Filter video files and discard samples/extras
   const validVideos = files.filter(
-    (f) => isVideoFile(f.name) && !isSampleOrJunk(f.name, f.size),
+    (f) => isVideoFile(f.short_name || f.name) && !isSampleOrJunk(f.name, f.size),
   );
 
-  const pool = validVideos.length > 0 ? validVideos : files.filter((f) => isVideoFile(f.name));
+  const pool =
+    validVideos.length > 0 ? validVideos : files.filter((f) => isVideoFile(f.short_name || f.name));
   if (pool.length === 0) return files[0];
 
   // Pick largest video file (main movie)
@@ -278,7 +339,7 @@ export function matchTorboxFileForEpisode(
   if (files.length === 0) return undefined;
 
   const validVideos = files.filter(
-    (f) => isVideoFile(f.name) && !isSampleOrJunk(f.name, f.size),
+    (f) => isVideoFile(f.short_name || f.name) && !isSampleOrJunk(f.name, f.size),
   );
   const candidates = validVideos.length > 0 ? validVideos : files;
 

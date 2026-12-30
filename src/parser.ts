@@ -18,6 +18,27 @@ export interface ParsedRelease {
   languages?: string[];
   audio?: string;
   group?: string;
+  imdbId?: string;
+  tmdbId?: string;
+  tvdbId?: string;
+}
+
+export interface ExternalIds {
+  imdbId?: string;
+  tmdbId?: string;
+  tvdbId?: string;
+}
+
+export function extractExternalIds(rawText: string): ExternalIds {
+  if (!rawText) return {};
+  const imdbMatch = rawText.match(/\b(tt\d{6,10})\b/i);
+  const tmdbMatch = rawText.match(/\btmdb[-_:\s]+(\d{1,10})\b/i);
+  const tvdbMatch = rawText.match(/\btvdb[-_:\s]+(\d{1,10})\b/i);
+  return {
+    imdbId: imdbMatch ? imdbMatch[1].toLowerCase() : undefined,
+    tmdbId: tmdbMatch ? tmdbMatch[1] : undefined,
+    tvdbId: tvdbMatch ? tvdbMatch[1] : undefined,
+  };
 }
 
 export function formatBytes(bytes: number): string {
@@ -38,6 +59,7 @@ export interface FormatStreamDescriptionOptions {
   source: string;
   seeders?: number;
   uploader?: string;
+  matchBadge?: string;
 }
 
 /**
@@ -80,10 +102,10 @@ export function extractCleanFileName(rawName: string): string {
 }
 
 /**
- * Formats multi-line dynamic stream description according to user specification.
+ * Formats multi-line dynamic stream description preserving standard layout.
  */
 export function formatStreamDescription(opts: FormatStreamDescriptionOptions): string {
-  const { fileName, parsed, fileSize, folderSize, source, seeders, uploader } = opts;
+  const { fileName, parsed, fileSize, folderSize, source, seeders, uploader, matchBadge } = opts;
   const lines: string[] = [];
 
   // Line 1: {stream.name} - Clean redundant folder path prefixes
@@ -145,6 +167,9 @@ export function formatStreamDescription(opts: FormatStreamDescriptionOptions): s
   if (uploader) {
     line6 += ` | 👤 ${uploader}`;
   }
+  if (matchBadge) {
+    line6 += ` | ${matchBadge}`;
+  }
   lines.push(line6);
 
   return lines.join("\n");
@@ -186,12 +211,14 @@ export function isSampleOrJunk(filename: string, sizeBytes?: number): boolean {
 
 /**
  * Normalizes a movie or TV show title for fuzzy comparison by removing punctuation,
- * converting Roman numerals to Arabic, and stripping non-alphanumeric noise.
+ * converting Roman numerals to Arabic, stripping site/promo wrappers, and normalizing whitespace.
  */
 export function normalizeTitle(title: string): string {
   if (!title) return "";
   return title
+    .normalize("NFKC")
     .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
     .replace(/&(?:amp;)?/g, "and")
     .replace(/\bviii\b/gi, "8")
     .replace(/\bvii\b/gi, "7")
@@ -202,13 +229,22 @@ export function normalizeTitle(title: string): string {
     .replace(/\bv\b/gi, "5")
     .replace(/\bix\b/gi, "9")
     .replace(/\bx\b/gi, "10")
+    .replace(/\bpart\s*(\d+)\b/gi, "$1")
+    .replace(/\bchapter\s*(\d+)\b/gi, "$1")
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
+function extractNumericTokens(normTitle: string): string[] {
+  return normTitle
+    .split(" ")
+    .filter((tok) => /^\d{1,2}$/.test(tok));
+}
+
 /**
- * Compares two titles for semantic equivalence using normalization and token set overlap.
+ * Compares two titles for semantic equivalence using normalization, strict sequel-number parity,
+ * and token set overlap (never allowing "Paglu" to collide with "Paglu 2").
  */
 export function titlesMatch(a: string, b: string): boolean {
   const normA = normalizeTitle(a);
@@ -220,14 +256,16 @@ export function titlesMatch(a: string, b: string): boolean {
   const stripB = normB.replace(/^the\s+/, "");
   if (stripA === stripB) return true;
 
-  // Substring check for titles with sub-names
-  if (stripA.length > 5 && stripB.length > 5) {
-    if (stripA.startsWith(stripB) || stripB.startsWith(stripA)) return true;
+  // Enforce strict sequel/installment number parity (e.g. "Paglu" != "Paglu 2", "Raktabeej" != "Raktabeej 2")
+  const numsA = extractNumericTokens(stripA);
+  const numsB = extractNumericTokens(stripB);
+  if (numsA.join(",") !== numsB.join(",")) {
+    return false;
   }
 
   // Token set overlap
-  const wordsA = new Set(stripA.split(" ").filter((w) => w.length > 1));
-  const wordsB = new Set(stripB.split(" ").filter((w) => w.length > 1));
+  const wordsA = new Set(stripA.split(" ").filter((w) => w.length > 1 || /^\d$/.test(w)));
+  const wordsB = new Set(stripB.split(" ").filter((w) => w.length > 1 || /^\d$/.test(w)));
   if (wordsA.size === 0 || wordsB.size === 0) return false;
 
   let overlap = 0;
@@ -236,7 +274,19 @@ export function titlesMatch(a: string, b: string): boolean {
   }
   const ratioA = overlap / wordsA.size;
   const ratioB = overlap / wordsB.size;
-  return (ratioA >= 0.8 && ratioB >= 0.8) || (wordsA.size >= 2 && wordsB.size >= 2 && overlap >= Math.min(wordsA.size, wordsB.size));
+  return ratioA >= 0.85 && ratioB >= 0.85;
+}
+
+/**
+ * Strips common movie-site prefix/domain wrappers (e.g., "www.SkyPopMovies.in -", "[MTVCinemas]", "SkyMoviesHD -")
+ * without touching the core title.
+ */
+function stripSitePrefixes(name: string): string {
+  return name
+    .replace(/^(?:www\.[a-z0-9-]+\.[a-z]{2,6}|[a-z0-9-]+movies?\.(?:com|in|net|org|xyz|info|cc|io))\s*[-_|:]+\s*/i, "")
+    .replace(/^(?:\[(?:mtv\s*cinemas?|skypop(?:\s*movies?)?|skymovies\s*hd|mlwbd|bollyflix|hdhub4u|vegamovies|filmyzilla|desiremovies)[^\]]*\]\s*[-_:. ]*)/i, "")
+    .replace(/^(?:mtv\s*cinemas?|skypop(?:\s*movies?)?|skymovies\s*hd|mlwbd|bollyflix|hdhub4u|vegamovies)\s*[-_|:]+\s*/i, "")
+    .trim();
 }
 
 /**
@@ -244,19 +294,20 @@ export function titlesMatch(a: string, b: string): boolean {
  * without requiring any external LLM or cloud API call.
  */
 export function parseRelease(rawName: string): ParsedRelease {
-  // Extract clean file name without directory slashes or duplicate paths
-  const cleanName = extractCleanFileName(rawName);
+  const cleanName = stripSitePrefixes(extractCleanFileName(rawName));
+  const ids = extractExternalIds(rawName);
 
-  // Strip release group brackets for title boundary cutting
-  // Normalize underscores to spaces so word boundaries match reliably
+  // Preserve full normalized text for codec/audio/language extraction
   const fullNorm = cleanName
+    .normalize("NFKC")
     .replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts|flv|wmv)$/i, "")
-    .replace(/[_\[\]]/g, " ");
+    .replace(/[_\[\]\uFF5C|]/g, " ");
 
   let norm = cleanName
+    .normalize("NFKC")
     .replace(/\[[^\]]*\]/g, " ")
     .replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts|flv|wmv)$/i, "")
-    .replace(/_/g, " ");
+    .replace(/[_\uFF5C|]/g, " ");
 
   // Match Season and Episode: e.g. S01E03, S1E3, S01E01-E03, 1x03
   const seMatch =
@@ -274,36 +325,41 @@ export function parseRelease(rawName: string): ParsedRelease {
     season = parseInt(sPackMatch[1], 10);
   }
 
-  // Match Year
-  const yearMatch = norm.match(/\b(19\d{2}|20\d{2})\b/);
+  // Match Year (earliest valid 19xx/20xx token, ignoring resolution tokens like 2160p)
+  const yearMatch = norm.match(/\b(19\d{2}|20\d{2})\b(?!p\b)/i);
   const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
 
-  // Match Resolution
-  const resMatch = norm.match(/\b(2160p|4k|uhd|1080p|1080i|720p|480p|576p)\b/i);
+  // Match Resolution (including 1440p / 2K / QHD)
+  const resMatch = norm.match(/\b(2160p|4k|uhd|1440p|2k|qhd|1080p|1080i|720p|480p|576p)\b/i);
   let resolution: string | undefined;
   if (resMatch) {
     const rawRes = resMatch[1].toLowerCase();
     if (rawRes.includes("2160") || rawRes === "4k" || rawRes === "uhd") {
       resolution = "4K";
+    } else if (rawRes === "2k" || rawRes === "qhd") {
+      resolution = "1440p";
     } else {
-      resolution = resMatch[1].toUpperCase();
+      resolution = rawRes;
     }
   }
 
   // Match Source
+  const sourceMatch = norm.match(/\b(remux|bluray|bdrip|brrip|web[-_ .]?dl|webrip|hdrip|hdtv|dvdrip|hdcam|telesync)\b/i);
   let source: string | undefined;
   if (/remux/i.test(norm)) source = "REMUX";
   else if (/bluray|bdrip|brrip/i.test(norm)) source = "BluRay";
-  else if (/web[-_ ]?dl|webrip/i.test(norm)) source = "WEB-DL";
+  else if (/web[-_ .]?dl|webrip/i.test(norm)) source = "WEB-DL";
+  else if (/hdrip/i.test(norm)) source = "HDRip";
   else if (/hdtv/i.test(norm)) source = "HDTV";
   else if (/dvdrip/i.test(norm)) source = "DVDRip";
   else if (/cam|telesync|hdcam/i.test(norm)) source = "CAM";
 
   // Match Codec
+  const codecMatch = norm.match(/\b(x265|h\.?265|hevc|x264|h\.?264|avc|av1|xvid)\b/i);
   let codec: string | undefined;
-  if (/x265|h265|hevc/i.test(norm)) codec = "x265";
-  else if (/x264|h264|avc/i.test(norm)) codec = "x264";
-  else if (/av1/i.test(norm)) codec = "AV1";
+  if (/x265|h\.?265|hevc/i.test(norm)) codec = "x265";
+  else if (/x264|h\.?264|avc/i.test(norm)) codec = "x264";
+  else if (/\bav1\b/i.test(norm)) codec = "AV1";
   else if (/xvid/i.test(norm)) codec = "XviD";
 
   // Match Bit Depth
@@ -329,16 +385,16 @@ export function parseRelease(rawName: string): ParsedRelease {
   if (/(?:^|\b)(dts-?hd\s*ma)\b/i.test(fullNorm)) audioFormats.push("DTS-HD MA");
   else if (/(?:^|\b)dts-?hd\b/i.test(fullNorm)) audioFormats.push("DTS-HD");
   else if (/(?:^|\b)dts\b/i.test(fullNorm)) audioFormats.push("DTS");
-  if (/(?:^|\b)aac\b/i.test(fullNorm)) audioFormats.push("AAC");
+  if (/(?:^|\b)aac/i.test(fullNorm)) audioFormats.push("AAC");
   if (/(?:^|\b)flac\b/i.test(fullNorm)) audioFormats.push("FLAC");
-  if (/(?:^|\b)opus\b/i.test(fullNorm)) audioFormats.push("Opus");
+  if (/(?:^|\b)opus/i.test(fullNorm)) audioFormats.push("Opus");
 
   let audio: string | undefined;
   if (audioFormats.length > 0) audio = audioFormats.join(" ");
 
-  // Match Audio Channels
+  // Match Audio Channels (supports Opus2.0, AAC2.0, DDP5.1, etc.)
   const channels: string[] = [];
-  const chanMatch = fullNorm.match(/(?:ddp|ac3|dts|aac|dd\+)?\s*(7[ ._]1|5[ ._]1|2[ ._]0)\b/i);
+  const chanMatch = fullNorm.match(/(?:ddp|ac3|dts|aac|opus|dd\+)?\s*(7[ ._]1|5[ ._]1|2[ ._]0)\b/i);
   if (chanMatch) {
     channels.push(chanMatch[1].replace(/[ ._]/, "."));
   }
@@ -361,16 +417,26 @@ export function parseRelease(rawName: string): ParsedRelease {
   if (/\bjapanese\b/i.test(fullNorm)) languages.push("Japanese");
   if (/\bkorean\b/i.test(fullNorm)) languages.push("Korean");
 
-  // Release Group (e.g. -SkymoviesHD, -FLUX, -ION10, -SPARKS)
-  const groupMatch = rawName.replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts|flv|wmv)$/i, "").match(/[-_]([a-zA-Z0-9]+)$/);
+  // Release Group (e.g. -DupurMatinee, -SkymoviesHD, -FLUX)
+  const groupMatch = cleanName
+    .replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts|flv|wmv)$/i, "")
+    .match(/[-_]([a-zA-Z0-9]+)$/);
   const group = groupMatch ? groupMatch[1] : undefined;
 
-  // Title: everything before the earliest delimiter (year, season, resolution, source)
+  // Uploader junk delimiters when year/resolution is missing
+  const siteNoiseMatch = norm.match(
+    /\b(?:full\s+movie|bangla\s+movie|bengali\s+movie|hindi\s+movie|new\s+bangla|dual\s+audio|bengali|bangla)\b/i,
+  );
+
+  // Title: everything before the earliest delimiter (year, season, resolution, source, codec, or promo phrase)
   const cutTokens = [
     yearMatch ? yearMatch[0] : null,
     seMatch ? seMatch[0] : null,
     sPackMatch ? sPackMatch[0] : null,
     resMatch ? resMatch[0] : null,
+    sourceMatch ? sourceMatch[0] : null,
+    codecMatch ? codecMatch[0] : null,
+    siteNoiseMatch ? siteNoiseMatch[0] : null,
   ].filter(Boolean) as string[];
 
   let firstCutIndex = norm.length;
@@ -381,8 +447,9 @@ export function parseRelease(rawName: string): ParsedRelease {
     }
   }
 
-  let titlePart = norm.substring(0, firstCutIndex);
+  const titlePart = norm.substring(0, firstCutIndex);
   const cleanTitle = titlePart
+    .replace(/[^\x20-\x7E]+/g, " ")
     .replace(/[._\-()\[\]]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -404,6 +471,9 @@ export function parseRelease(rawName: string): ParsedRelease {
     languages,
     audio,
     group,
+    imdbId: ids.imdbId,
+    tmdbId: ids.tmdbId,
+    tvdbId: ids.tvdbId,
   };
 }
 
@@ -483,4 +553,3 @@ export function matchEpisodeInFile(
 
   return false;
 }
-

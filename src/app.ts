@@ -4,10 +4,12 @@ import path from "path";
 import { Manifest, Stream } from "stremio-addon-sdk";
 import {
   getMyList,
+  canForceRefresh,
+  isItemReady,
+  getCandidateReleaseStrings,
   pickMainMovieFile,
   matchTorboxFileForEpisode,
   requestDirectDownloadUrl,
-  formatBytes,
   editTorrentTags,
   hasTag,
   mergeTags,
@@ -15,9 +17,21 @@ import {
   TorBoxMediaType,
   TorBoxTorrent,
 } from "./torbox";
-import { parseRelease, titlesMatch, formatStreamDescription, extractCleanFileName } from "./parser";
-import { getCinemetaMeta, CinemetaMeta } from "./cinemeta";
-import { searchMDBList, testMDBListKey } from "./mdblist";
+import {
+  parseRelease,
+  titlesMatch,
+  normalizeTitle,
+  extractExternalIds,
+  formatStreamDescription,
+  extractCleanFileName,
+} from "./parser";
+import {
+  getCinemetaMeta,
+  getImdbSuggestionMeta,
+  getWikidataAliases,
+  CinemetaMeta,
+} from "./cinemeta";
+import { getMDBListById, testMDBListKey } from "./mdblist";
 import { testTVDBKey } from "./tvdb";
 import {
   AddonConfig,
@@ -33,16 +47,16 @@ import { renderErrorPage } from "./errorPage";
 function buildManifest(configured: boolean): Manifest {
   const manifest: Manifest = {
     id: "org.torbox.librarysync",
-    version: "2.0.0",
+    version: "2.1.0",
     name: ADDON_NAME,
     description:
-      "Instant personal TorBox cloud streamer for Stremio and Nuvio. Plays your cached movies and TV series with accurate metadata matching.",
+      "Instant personal TorBox cloud streamer for Stremio and Nuvio. Plays your cached Torrents, Web Downloads, and Usenet media with multi-signal metadata matching.",
     logo: "https://torbox-library-sync-addon.vercel.app/logo.svg",
-    background: "https://torbox-library-sync-addon.vercel.app/logo.svg",
+    background: "https://torbox-library-sync-addon.vercel.app/og-image.png",
     catalogs: [],
     resources: ["stream"],
     types: ["movie", "series"],
-    idPrefixes: ["tt"],
+    idPrefixes: ["tt", "tmdb:"],
     behaviorHints: {
       configurable: true,
       configurationRequired: !configured,
@@ -54,11 +68,31 @@ function buildManifest(configured: boolean): Manifest {
 // In-flight tag persistence set to prevent duplicate API calls
 const inFlightTagging = new Set<string>();
 
+// Lightweight sliding-window rate limiter for /api/ endpoints
+const apiRateHits = new Map<string, { count: number; resetAt: number }>();
+
+function checkApiRateLimit(req: Request, maxPerMin: number): boolean {
+  const forwarded = (req.headers["x-forwarded-for"] as string | undefined)?.split(",")[0]?.trim();
+  const ip = forwarded || req.ip || "local";
+  const bucket = `${req.path}:${ip}`;
+  const now = Date.now();
+  const entry = apiRateHits.get(bucket);
+  if (!entry || now >= entry.resetAt) {
+    if (apiRateHits.size > 2000) apiRateHits.clear();
+    apiRateHits.set(bucket, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (entry.count >= maxPerMin) return false;
+  entry.count++;
+  return true;
+}
+
 async function persistImdbTag(
   torboxApiKey: string,
   torrent: TorBoxTorrent,
   imdbId: string,
 ): Promise<void> {
+  if (!/^tt\d+$/i.test(imdbId)) return;
   const key = `${torrent.mediaType || "torrent"}:${torrent.id}:${imdbId}`;
   if (hasTag(torrent, imdbId) || inFlightTagging.has(key)) return;
 
@@ -74,29 +108,294 @@ async function persistImdbTag(
   }
 }
 
+interface ParsedRequestId {
+  imdbId?: string;
+  tmdbId?: string;
+  season?: number;
+  episode?: number;
+}
+
+function parseStreamRequestId(rawId: string): ParsedRequestId {
+  if (rawId.startsWith("tmdb:")) {
+    // Format: tmdb:245188 or tmdb:245188:1:3
+    const parts = rawId.split(":");
+    return {
+      tmdbId: parts[1] && /^\d+$/.test(parts[1]) ? parts[1] : undefined,
+      season: parts[2] ? parseInt(parts[2], 10) : undefined,
+      episode: parts[3] ? parseInt(parts[3], 10) : undefined,
+    };
+  }
+  // Format: tt2113735 or tt2113735:1:3
+  const parts = rawId.split(":");
+  return {
+    imdbId: parts[0] && /^tt\d+$/i.test(parts[0]) ? parts[0].toLowerCase() : undefined,
+    season: parts[1] ? parseInt(parts[1], 10) : undefined,
+    episode: parts[2] ? parseInt(parts[2], 10) : undefined,
+  };
+}
+
 async function resolveMetadata(
   config: AddonConfig,
   type: "movie" | "series",
-  imdbId: string,
+  reqIds: ParsedRequestId,
 ): Promise<CinemetaMeta | null> {
-  // 1. Cinemeta lookup (instant, free)
-  const meta = await getCinemetaMeta(type, imdbId);
-  if (meta) return meta;
+  let meta: CinemetaMeta | null = null;
+  const aliases = new Set<string>();
+  let resolvedImdb = reqIds.imdbId;
+  let resolvedTmdb = reqIds.tmdbId;
 
-  // 2. MDBList fallback if user provided API key or env key
+  // 1. Primary Cinemeta lookup if IMDb ID is available
+  if (resolvedImdb) {
+    meta = await getCinemetaMeta(type, resolvedImdb);
+    if (meta?.name) aliases.add(meta.name);
+    for (const a of meta?.aliases ?? []) aliases.add(a);
+    if (meta?.tmdbId && !resolvedTmdb) resolvedTmdb = meta.tmdbId;
+  }
+
+  // 2. MDBList exact ID lookup (?i= or ?tm=) when key is provided (resolves original_title + tmdb->imdb)
   if (config.mdblistApiKey) {
-    const mdb = await searchMDBList(config.mdblistApiKey, type, imdbId);
-    if (mdb && mdb.title) {
-      return {
-        id: imdbId,
-        name: mdb.title,
-        year: mdb.year,
+    const mdb = await getMDBListById(config.mdblistApiKey, type, {
+      imdbId: resolvedImdb,
+      tmdbId: resolvedTmdb,
+    });
+    if (mdb?.title) {
+      aliases.add(mdb.title);
+      if (mdb.originalTitle) aliases.add(mdb.originalTitle);
+      if (mdb.imdbid && !resolvedImdb) resolvedImdb = mdb.imdbid.toLowerCase();
+      if (mdb.tmdbid && !resolvedTmdb) resolvedTmdb = String(mdb.tmdbid);
+      if (!meta) {
+        meta = {
+          id: resolvedImdb ?? `tmdb:${resolvedTmdb}`,
+          imdbId: resolvedImdb,
+          tmdbId: resolvedTmdb,
+          name: mdb.title,
+          year: mdb.year,
+          type,
+        };
+      }
+    }
+  }
+
+  // 3. Free IMDb suggestion fallback when Cinemeta missed
+  if (!meta && resolvedImdb) {
+    const sugg = await getImdbSuggestionMeta(resolvedImdb);
+    if (sugg?.title) {
+      aliases.add(sugg.title);
+      meta = {
+        id: resolvedImdb,
+        imdbId: resolvedImdb,
+        tmdbId: resolvedTmdb,
+        name: sugg.title,
+        year: sugg.year,
         type,
       };
     }
   }
 
-  return null;
+  // 4. Wikidata zero-key lookup for tmdb: requests (resolves IMDb ID + en/hi/bn aliases)
+  if (!meta && resolvedTmdb) {
+    const wd = await getWikidataAliases({ tmdbId: resolvedTmdb, type });
+    if (wd.imdbId && !resolvedImdb) {
+      resolvedImdb = wd.imdbId;
+      const cm = await getCinemetaMeta(type, resolvedImdb);
+      if (cm) {
+        meta = cm;
+        aliases.add(cm.name);
+      }
+    }
+    if (!meta && wd.title) {
+      meta = {
+        id: resolvedImdb ?? `tmdb:${resolvedTmdb}`,
+        imdbId: resolvedImdb,
+        tmdbId: resolvedTmdb,
+        name: wd.title,
+        type,
+      };
+    }
+    for (const a of wd.aliases) aliases.add(a);
+  }
+
+  if (!meta) return null;
+  meta.imdbId = resolvedImdb ?? meta.imdbId;
+  meta.tmdbId = resolvedTmdb ?? meta.tmdbId;
+  meta.aliases = Array.from(aliases);
+  return meta;
+}
+
+type MatchTier = "verified-id" | "high" | "yearless-exact";
+
+interface MatchedTorrent {
+  torrent: TorBoxTorrent;
+  tier: MatchTier;
+}
+
+async function matchTorBoxLibrary(
+  config: AddonConfig,
+  torrents: TorBoxTorrent[],
+  type: "movie" | "series",
+  reqIds: ParsedRequestId,
+): Promise<MatchedTorrent[]> {
+  const readyItems = torrents.filter(isItemReady);
+  if (readyItems.length === 0) return [];
+
+  const matchedMap = new Map<string, MatchedTorrent>();
+  const recordMatch = (torrent: TorBoxTorrent, tier: MatchTier) => {
+    const k = `${torrent.mediaType}:${torrent.id}`;
+    if (!matchedMap.has(k)) {
+      matchedMap.set(k, { torrent, tier });
+    }
+  };
+
+  // Tier 1: Direct Cloud Tag or Embedded Filename IDs ([tt2113735], [tmdb-245188])
+  const unmatched: TorBoxTorrent[] = [];
+  for (const t of readyItems) {
+    const candidates = getCandidateReleaseStrings(t);
+    const hasCloudTag =
+      (reqIds.imdbId && hasTag(t, reqIds.imdbId)) ||
+      (reqIds.tmdbId && (hasTag(t, `tmdb:${reqIds.tmdbId}`) || hasTag(t, `tmdb-${reqIds.tmdbId}`)));
+
+    let hasEmbeddedId = false;
+    for (const c of candidates) {
+      const ids = extractExternalIds(c);
+      if (
+        (reqIds.imdbId && ids.imdbId === reqIds.imdbId) ||
+        (reqIds.tmdbId && ids.tmdbId === reqIds.tmdbId)
+      ) {
+        hasEmbeddedId = true;
+        break;
+      }
+    }
+
+    if (hasCloudTag || hasEmbeddedId) {
+      if (type === "series" && reqIds.season !== undefined && reqIds.episode !== undefined) {
+        if (matchTorboxFileForEpisode(t, reqIds.season, reqIds.episode)) {
+          recordMatch(t, "verified-id");
+        }
+      } else {
+        recordMatch(t, "verified-id");
+      }
+    } else {
+      unmatched.push(t);
+    }
+  }
+
+  if (unmatched.length === 0) {
+    return Array.from(matchedMap.values());
+  }
+
+  // Resolve primary metadata + cross-mapped IDs
+  const targetMeta = await resolveMetadata(config, type, reqIds);
+  if (!targetMeta) {
+    return Array.from(matchedMap.values());
+  }
+
+  // Also check cross-mapped IMDb/TMDB IDs discovered during metadata resolution
+  const stillUnmatched: TorBoxTorrent[] = [];
+  for (const t of unmatched) {
+    const candidates = getCandidateReleaseStrings(t);
+    const crossTag =
+      (targetMeta.imdbId && hasTag(t, targetMeta.imdbId)) ||
+      (targetMeta.tmdbId &&
+        (hasTag(t, `tmdb:${targetMeta.tmdbId}`) || hasTag(t, `tmdb-${targetMeta.tmdbId}`)));
+    const crossFileId = candidates.some((c) => {
+      const ids = extractExternalIds(c);
+      return (
+        (targetMeta.imdbId && ids.imdbId === targetMeta.imdbId) ||
+        (targetMeta.tmdbId && ids.tmdbId === targetMeta.tmdbId)
+      );
+    });
+
+    if (crossTag || crossFileId) {
+      if (type === "series" && reqIds.season !== undefined && reqIds.episode !== undefined) {
+        if (matchTorboxFileForEpisode(t, reqIds.season, reqIds.episode)) {
+          recordMatch(t, "verified-id");
+        }
+      } else {
+        recordMatch(t, "verified-id");
+      }
+    } else {
+      stillUnmatched.push(t);
+    }
+  }
+
+  if (stillUnmatched.length === 0) {
+    return Array.from(matchedMap.values());
+  }
+
+  const runCandidateMatch = (items: TorBoxTorrent[], candidateTitles: string[]): TorBoxTorrent[] => {
+    const remaining: TorBoxTorrent[] = [];
+    for (const t of items) {
+      const candidates = getCandidateReleaseStrings(t);
+      let matchedTier: MatchTier | null = null;
+
+      for (const rawName of candidates) {
+        const parsed = parseRelease(rawName);
+        if (!parsed.cleanTitle) continue;
+
+        // Guard: Never match an explicit episode file as a standalone movie
+        if (type === "movie" && parsed.season !== undefined && parsed.episode !== undefined) {
+          continue;
+        }
+
+        const titleHit = candidateTitles.some((ref) => titlesMatch(parsed.cleanTitle, ref));
+        if (!titleHit) continue;
+
+        if (type === "movie") {
+          if (parsed.year && targetMeta.year) {
+            if (Math.abs(parsed.year - targetMeta.year) > 1) {
+              continue;
+            }
+            matchedTier = "high";
+            break;
+          }
+          // Yearless filename: only accept exact normalized equality (>=5 chars) to prevent bad renames
+          const normParsed = normalizeTitle(parsed.cleanTitle);
+          const exactHit =
+            normParsed.length >= 5 &&
+            candidateTitles.some((ref) => normalizeTitle(ref) === normParsed);
+          if (exactHit) {
+            matchedTier = "yearless-exact";
+            break;
+          }
+        } else if (reqIds.season !== undefined && reqIds.episode !== undefined) {
+          if (matchTorboxFileForEpisode(t, reqIds.season, reqIds.episode)) {
+            matchedTier = parsed.year && targetMeta.year ? "high" : "yearless-exact";
+            break;
+          }
+        }
+      }
+
+      if (matchedTier) {
+        recordMatch(t, matchedTier);
+        // Only auto-tag in TorBox when confidence is high (verified year + title parity)
+        if (matchedTier === "high" && targetMeta.imdbId) {
+          persistImdbTag(config.torboxApiKey, t, targetMeta.imdbId);
+        }
+      } else {
+        remaining.push(t);
+      }
+    }
+    return remaining;
+  };
+
+  // Pass 1: Cinemeta + MDBList titles
+  const initialTitles = Array.from(new Set([targetMeta.name, ...(targetMeta.aliases ?? [])])).filter(Boolean);
+  const afterPrimary = runCandidateMatch(stillUnmatched, initialTitles);
+
+  // Pass 2 (only when unmatched items remain): Fetch free Wikidata en/hi/bn aliases (e.g. "Sonar Kella" <-> "The Golden Fortress")
+  if (afterPrimary.length > 0 && (targetMeta.imdbId || targetMeta.tmdbId)) {
+    const wd = await getWikidataAliases({
+      imdbId: targetMeta.imdbId,
+      tmdbId: targetMeta.tmdbId,
+      type,
+    });
+    const extraAliases = wd.aliases.filter((a) => !initialTitles.includes(a));
+    if (extraAliases.length > 0) {
+      runCandidateMatch(afterPrimary, extraAliases);
+    }
+  }
+
+  return Array.from(matchedMap.values());
 }
 
 function resolveBaseOrigin(req: Request): string {
@@ -145,73 +444,38 @@ async function handleStream(
     return { streams: [] };
   }
 
-  // Parse ID: movies are "tt1234567", series are "tt1234567:season:episode"
-  const parts = id.split(":");
-  const imdbId = parts[0];
-  const season = parts[1] ? parseInt(parts[1], 10) : undefined;
-  const episode = parts[2] ? parseInt(parts[2], 10) : undefined;
-
-  if (!imdbId.startsWith("tt")) {
+  const reqIds = parseStreamRequestId(id);
+  if (!reqIds.imdbId && !reqIds.tmdbId) {
     return { streams: [] };
   }
 
-  // Fetch user's active TorBox torrents
-  const torrents = await getMyList(config.torboxApiKey);
-  if (torrents.length === 0) {
+  // Fetch user's active TorBox cloud storage (Torrents + WebDL + Usenet)
+  let torrents = await getMyList(config.torboxApiKey, false);
+  let matched = await matchTorBoxLibrary(
+    config,
+    torrents,
+    type as "movie" | "series",
+    reqIds,
+  );
+
+  // If 0 matches, bypass TorBox server cache once (30s cooldown) so brand-new WebDL/PixelDrain links resolve immediately
+  if (matched.length === 0 && canForceRefresh(config.torboxApiKey)) {
+    torrents = await getMyList(config.torboxApiKey, true);
+    matched = await matchTorBoxLibrary(
+      config,
+      torrents,
+      type as "movie" | "series",
+      reqIds,
+    );
+  }
+
+  if (matched.length === 0) {
     return { streams: [], cacheMaxAge: 15 };
   }
 
-  // 1. Direct tag matches (0ms ultra-fast path)
-  const directlyTagged = torrents.filter((t) => hasTag(t, imdbId));
-
-  // 2. If not all matched via tags, resolve metadata for title matching
-  let targetMeta: CinemetaMeta | null = null;
-  const matchedTorrents: TorBoxTorrent[] = [...directlyTagged];
-
-  // Look through untagged torrents
-  const untagged = torrents.filter((t) => !hasTag(t, imdbId));
-  if (untagged.length > 0) {
-    targetMeta = await resolveMetadata(config, type as "movie" | "series", imdbId);
-
-    if (targetMeta) {
-      for (const t of untagged) {
-        const parsed = parseRelease(t.name);
-        if (!parsed.cleanTitle) continue;
-
-        const isTitleMatch = titlesMatch(parsed.cleanTitle, targetMeta.name);
-        if (!isTitleMatch) continue;
-
-        if (type === "movie") {
-          // Check year proximity if both present
-          if (
-            parsed.year &&
-            targetMeta.year &&
-            Math.abs(parsed.year - targetMeta.year) > 1
-          ) {
-            continue;
-          }
-          matchedTorrents.push(t);
-          // Auto-tag in TorBox for instantaneous next lookup
-          persistImdbTag(config.torboxApiKey, t, imdbId);
-        } else if (type === "series" && season !== undefined && episode !== undefined) {
-          // For series: check if torrent is season pack or contains matching episode file
-          const hasMatchingFile = matchTorboxFileForEpisode(t, season, episode);
-          if (hasMatchingFile) {
-            matchedTorrents.push(t);
-            persistImdbTag(config.torboxApiKey, t, imdbId);
-          }
-        }
-      }
-    }
-  }
-
-  // Deduplicate matched torrents
-  const uniqueTorrents = Array.from(new Set(matchedTorrents));
-
-  // Build stream objects
   const streams: Stream[] = [];
 
-  for (const torrent of uniqueTorrents) {
+  for (const { torrent } of matched) {
     if (type === "movie") {
       const file = pickMainMovieFile(torrent);
       if (!file) continue;
@@ -219,7 +483,8 @@ async function handleStream(
       const rawFileName = file.short_name || file.name || torrent.name;
       const cleanFileName = extractCleanFileName(rawFileName);
       const parsed = parseRelease(cleanFileName);
-      const resolution = parsed.resolution || "1080p";
+      const parentParsed = parseRelease(torrent.name);
+      const resolution = parsed.resolution || parentParsed.resolution || "1080p";
 
       const typeBadge =
         torrent.mediaType === "webdl" ? "WebDL" : torrent.mediaType === "usenet" ? "Usenet" : "";
@@ -234,9 +499,10 @@ async function handleStream(
             ? "TorBox Usenet"
             : "TorBox Torrent";
 
+      const effectiveParsed = parsed.source || parsed.codec ? parsed : parentParsed;
       const streamDescription = formatStreamDescription({
         fileName: cleanFileName,
-        parsed,
+        parsed: effectiveParsed,
         fileSize: file.size,
         folderSize: torrent.size,
         source: sourceLabel,
@@ -256,16 +522,17 @@ async function handleStream(
           group: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}`,
         } as any,
       });
-    } else if (type === "series" && season !== undefined && episode !== undefined) {
-      const file = matchTorboxFileForEpisode(torrent, season, episode);
+    } else if (type === "series" && reqIds.season !== undefined && reqIds.episode !== undefined) {
+      const file = matchTorboxFileForEpisode(torrent, reqIds.season, reqIds.episode);
       if (!file) continue;
 
-      const sNum = String(season).padStart(2, "0");
-      const eNum = String(episode).padStart(2, "0");
+      const sNum = String(reqIds.season).padStart(2, "0");
+      const eNum = String(reqIds.episode).padStart(2, "0");
       const rawFileName = file.short_name || file.name || `${torrent.name} S${sNum}E${eNum}`;
       const cleanFileName = extractCleanFileName(rawFileName);
       const parsed = parseRelease(cleanFileName);
-      const resolution = parsed.resolution || "1080p";
+      const parentParsed = parseRelease(torrent.name);
+      const resolution = parsed.resolution || parentParsed.resolution || "1080p";
 
       const typeBadge =
         torrent.mediaType === "webdl" ? "WebDL" : torrent.mediaType === "usenet" ? "Usenet" : "";
@@ -280,9 +547,10 @@ async function handleStream(
             ? "TorBox Usenet"
             : "TorBox Torrent";
 
+      const effectiveParsed = parsed.source || parsed.codec ? parsed : parentParsed;
       const streamDescription = formatStreamDescription({
         fileName: cleanFileName,
-        parsed,
+        parsed: effectiveParsed,
         fileSize: file.size,
         folderSize: torrent.size,
         source: sourceLabel,
@@ -310,7 +578,7 @@ async function handleStream(
 
   return {
     streams,
-    cacheMaxAge: 20, // 20s cache so newly added TorBox media arrives almost immediately
+    cacheMaxAge: 20,
   };
 }
 
@@ -325,7 +593,6 @@ app.use((req, _res, next) => {
   if (orig && orig !== "/api" && req.url.startsWith("/api")) {
     req.url = orig;
   } else if (req.url.startsWith("/api/")) {
-    // Keep actual API endpoints intact, strip /api from rewritten page/manifest routes
     if (!req.url.startsWith("/api/test-key") && !req.url.startsWith("/api/encrypt-config")) {
       req.url = req.url.slice(4);
     }
@@ -347,7 +614,7 @@ app.use((req, res, next) => {
   if (!/\.(?:png|svg|ico|webmanifest)$/i.test(req.path)) {
     res.setHeader(
       "Cache-Control",
-      "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0"
+      "private, no-store, no-cache, must-revalidate, max-age=0"
     );
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
@@ -416,6 +683,10 @@ app.post("/api/test-key", async (req, res) => {
     res.status(403).json({ valid: false, error: "Cross-origin requests are not allowed" });
     return;
   }
+  if (!checkApiRateLimit(req, 25)) {
+    res.status(429).json({ valid: false, error: "Rate limit exceeded. Try again shortly." });
+    return;
+  }
   const { apiKey, token, service = "torbox" } = req.body || {};
   let targetKey = "";
 
@@ -451,10 +722,14 @@ app.post("/api/test-key", async (req, res) => {
   }
 });
 
-// Endpoint to dynamically encrypt user configuration into a server-sealed HKDF + AES-256-GCM token
+// Endpoint to dynamically encrypt user configuration into a server-sealed HKDF + AES-256-GCM AAD token (enc3_)
 app.post("/api/encrypt-config", (req, res) => {
   if (!isSameOriginWriteRequest(req)) {
     res.status(403).json({ error: "Cross-origin requests are not allowed" });
+    return;
+  }
+  if (!checkApiRateLimit(req, 40)) {
+    res.status(429).json({ error: "Rate limit exceeded. Try again shortly." });
     return;
   }
   const { torboxApiKey, mdblistApiKey, tvdbApiKey } = req.body || {};
