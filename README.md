@@ -43,13 +43,13 @@ However, upon refreshing Stremio, the media often **still does not appear** beca
 
 ## Key Features
 
-- **Concurrent Multi-Namespace Synchronization:** Queries Torrents (`/torrents/mylist`), Web Downloads (`/webdl/mylist`), and Usenet (`/usenet/mylist`) simultaneously using `Promise.allSettled`.
-- **Zero-AI Deterministic Scene Parser (< 1 ms):** Cleans filenames, strips scene noise, and extracts qualities (`4K`, `1080p`), codecs (`x265`, `x264`, `AV1`), HDR (`DV`, `HDR10+`), bit-depths (`10-bit`), audio (`Atmos`, `TrueHD`, `DDP`, `DTS`), channels (`7.1`, `5.1`), and languages (`Bengali`, `Hindi`, `English`, Multi Audio).
+- **Concurrent Multi-Namespace Synchronization:** Queries Torrents (`/torrents/mylist`), Web Downloads (`/webdl/mylist`), and Usenet (`/usenet/mylist`) simultaneously using `Promise.allSettled`, with automatic `bypass_cache=true` retry when newly uploaded WebDL links haven't propagated yet.
+- **Multi-Signal Deterministic Matching (< 1 ms, Zero AI):** Inspects TorBox tags, embedded `[tt...]`/`[tmdb-...]` IDs, inner `files[]` filenames (fixing PixelDrain/DDL jobs whose parent name is an ID), cleans release/website junk (`MTV Cinemas`, `SkyPop`, `SkyMoviesHD`), recognizes `1440p` / `AV1` / `Opus2.0`, enforces sequel-number & year parity (`Paglu` vs `Paglu 2`), and cross-checks Cinemeta, IMDb, Wikidata multilingual aliases, and MDBList.
 - **Multi-Episode Pack Span Matching:** Resolves two-part and multi-episode files (e.g. `Show.S01E01-E02.mkv`, `1x01-02`, directory-based season packs) so clicking Episode 2 plays the episode file automatically.
-- **In-Flight Request Deduplication & Burst Caching:** Concurrent requests for the same user share a single in-flight network call, followed by a 20-second in-memory burst cache for sub-millisecond responses and TorBox rate-limit protection.
+- **In-Flight Request Deduplication & Burst Caching:** Concurrent requests for the same user share a single in-flight network call, followed by a 20-second in-memory burst cache (`30s` refresh cooldown) for sub-millisecond responses and TorBox rate-limit protection.
 - **Stremio Playback Behavior Hints:** Sets `bingieGroup` for seamless episode auto-play, `filename` for external player title resolution, and `notWebReady` for smart browser fallback on complex codecs.
 - **Enhanced Dynamic Stream Labeling:** Renders rich release metadata and conditional tags without empty lines, with clean single-file titles (no duplicate folder paths).
-- **Client-Side Web Crypto AES-256-GCM:** Encrypts user API keys entirely in browser memory with a random 12-byte IV. Operates completely statelessly with zero database persistence.
+- **Server-Sealed HKDF + AES-256-GCM (`enc3_`):** Seals user API keys server-side with AAD binding (preserving full backward compatibility for `enc2_` and legacy `enc_` tokens). Operates completely statelessly with zero database persistence.
 - **Docker & HomeLab Ready:** Includes a production-grade multi-stage `Dockerfile` and `docker-compose.yml` for self-hosting on TrueNAS, Unraid, and Synology.
 
 ---
@@ -125,21 +125,20 @@ Severance.S01E03.In.Perpetuity.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-FLUX.mkv
   <img src="public/architecture.svg" alt="Torbox Library Sync Addon Architecture Diagram" width="900" />
 </p>
 
-1. **HKDF + AES-256-GCM Sealed Config (`enc2_`):** User credentials are sealed server-side via same-origin `POST /api/encrypt-config` (`ENCRYPTION_KEY` env secret + random 12-byte IV). The server never injects `.env` secrets into HTML `<input>` elements or leaks raw salts into browser JavaScript.
+1. **HKDF + AES-256-GCM Sealed Config (`enc3_`):** User credentials are sealed server-side via same-origin `POST /api/encrypt-config` (`ENCRYPTION_KEY` env secret + random 12-byte IV + AAD binding). Legacy `enc2_` and `enc_` links remain backward-compatible, and the server never injects `.env` secrets into HTML `<input>` elements or leaks salts into browser JavaScript.
 2. **Parallel Cloud Sync + SHA-256 Cache Isolation:** Queries Torrents, WebDL, and Usenet in parallel via `Promise.allSettled`, keying its 20-second burst cache by `sha256(apiKey)` rather than plaintext tokens.
 3. **Key-Stripped `/play/` Redirects:** `/stream/*.json` URLs route through `/:config/play/:mediaType/:itemId/:fileId` (or `/play/...` in `.env` mode), which fetches TorBox's temporary CDN URL (`redirect=false`) server-side and returns HTTP `302` (`Cache-Control: private, no-store`) — so your master TorBox API key never appears in player histories or external player intents.
 
 ---
 
-## Ecosystem Projects by Biraj Sarkar
+## Hosted Ecosystem Projects by Biraj Sarkar
 
 | Project | Purpose | License |
 |---|---|---|
-| [**Torbox Library Sync Addon**](https://github.com/Biraj2004/torbox-library-sync-addon) (`this repository`) | Personal TorBox Torrent / WebDL / Usenet streamer for Stremio & Nuvio | `AGPL-3.0-or-later` |
-| [**UNI-Metadata-Sync (UnifiedMeta)**](https://github.com/Biraj2004/UNI-Metadata-Sync) | Cloudflare-native catalog & anime metadata gateway | `AGPL-3.0-or-later` |
-| [**UnifiedPoster**](https://github.com/Biraj2004/Unified-Poster--Addon) | Identity-first artwork, transparent `/logo` & `/thumbnail` engine | `AGPL-3.0-or-later` |
-| [**NuvioWebEnhanced**](https://github.com/Biraj2004/nuvio-web-enhanced) | Web media client with SWR manifests & aligned TMDB episode stills | Open Source |
-| [**nuvio-google-search**](https://github.com/Biraj2004/nuvio-google-search) | Google / DuckDuckGo / Brave search extension for Nuvio Web | `MIT` |
+| [**Torbox Library Sync Addon**](https://torbox-library-sync-addon.vercel.app/) | Personal TorBox Torrent / WebDL / Usenet streamer for Stremio & Nuvio | `AGPL-3.0-or-later` |
+| [**Dupur Matinee**](https://dupur-matinee.newkid.workers.dev/) | Deterministic rule-based peak Bengali cinema Stremio & Nuvio catalog | `AGPL-3.0-or-later` |
+| [**UnifiedMeta**](https://uni-metadata-sync.newkid.workers.dev/) | Cloudflare-native catalog & anime metadata gateway | `AGPL-3.0-or-later` |
+| [**Nuvio Web Enhanced**](https://nuvio-web-enhanced-rho.vercel.app/) | Hosted web media client with SWR manifests & aligned TMDB episode stills | Open Source |
 
 ---
 
@@ -241,7 +240,7 @@ The repository includes high-resolution, pixel-perfect brand assets ready for so
 ## Security & Privacy Highlights
 
 - **Stateless Isolation:** No user tokens, passwords, or personal account identifiers are stored on disk or in persistent caches; `.env` secrets are never injected into HTML inputs.
-- **HKDF + AES-256-GCM (`enc2_`):** Manifest URLs use server-sealed authenticated encryption with unique 12-byte initialization vectors (IVs) and same-origin write checks.
+- **HKDF + AES-256-GCM (`enc3_` + legacy `enc2_`/`enc_`):** Manifest URLs use server-sealed authenticated encryption with unique 12-byte initialization vectors (IVs), AAD version binding, same-origin write checks, and per-IP rate limiting.
 - **Key-Free `/play/` CDN Redirects:** Stream URLs point to `/:config/play/...` (or `/play/...` in `.env` mode), which requests TorBox's temporary CDN link (`redirect=false`) server-side and returns `302` without ever placing your TorBox API key in Stremio or external player URLs.
 - See [SECURITY.md](SECURITY.md) for vulnerability disclosure and open-source license enforcement policies.
 

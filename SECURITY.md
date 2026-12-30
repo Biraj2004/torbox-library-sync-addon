@@ -6,12 +6,12 @@
 
 1. **No Database or Persistent Storage:**
    The server has no database, file cache, session store, or cookie mechanism for user credentials.
-2. **Server-Sealed `enc2_` Configuration Tokens:**
-   API keys entered on `/configure` are sealed server-side via same-origin `POST /api/encrypt-config` (`HKDF-SHA-256` + `AES-256-GCM`) into opaque `enc2_` manifest tokens. No `.env` keys are rendered in HTML `<input>` values, and no encryption salts are exposed to client JavaScript.
+2. **Server-Sealed `enc3_` Configuration Tokens (Backward-Compatible with `enc2_` / `enc_`):**
+   API keys entered on `/configure` are sealed server-side via same-origin `POST /api/encrypt-config` (`HKDF-SHA-256` + `AES-256-GCM` with Additional Authenticated Data `AAD`) into opaque `enc3_` manifest tokens, while legacy `enc2_` and `enc_` links continue resolving cleanly. No `.env` keys are rendered in HTML `<input>` values, and no encryption salts are exposed to client JavaScript.
 3. **Key-Stripped `/play/` CDN Redirects:**
    `/stream/*.json` payloads never embed your raw `TORBOX_API_KEY`. Stream links use `/:config/play/:mediaType/:itemId/:fileId` (or `/play/...` for single-user `.env` instances), which resolves a temporary signed CDN link from TorBox server-side (`redirect=false`) and returns an HTTP `302` (`Cache-Control: private, no-store`).
-4. **Multi-Tenant Key Isolation:**
-   When hosted publicly on Vercel (`https://torbox-library-sync-addon.vercel.app`), the host does not share or expose any API keys, caches item lists keyed strictly by `sha256(apiKey)`, and rejects cross-origin `POST /api/*` requests with `403`.
+4. **Multi-Tenant Key Isolation & Rate Limits:**
+   When hosted publicly on Vercel (`https://torbox-library-sync-addon.vercel.app`), the host does not share or expose any API keys, caches item lists keyed strictly by `sha256(apiKey)`, rate-limits `/api/*` endpoints, and rejects cross-origin `POST /api/*` requests with `403`.
 
 ---
 
@@ -41,6 +41,7 @@ This project is licensed under the **GNU Affero General Public License v3.0 (GNU
 
 | Version | Supported          | License      |
 | ------- | ------------------ | ------------ |
+| 2.1.x   | :white_check_mark: | GNU AGPLv3   |
 | 2.0.x   | :white_check_mark: | GNU AGPLv3   |
 | < 2.0.0 | :x:                | Deprecated   |
 

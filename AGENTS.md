@@ -54,13 +54,15 @@ Stremio / Nuvio Client
 │     ├── Yes ──► Direct Stream Match                    │
 │     └── No  ──► Query Metadata Waterfall & Match       │
 │                                                        │
-│  4. 2-Tier Metadata Waterfall:                         │
-│     ├── Tier 1: Cinemeta (Free, Built-in, 0 key)       │
-│     └── Tier 2: MDBList API (Optional key fallback)    │
+│  4. Multi-Signal Metadata Waterfall:                     │
+│     ├── Tier 1: Cinemeta + IMDb Suggestion (0 key)     │
+│     ├── Tier 2: Wikidata Multilingual Aliases (0 key)  │
+│     └── Tier 3: MDBList Exact ID (?i= / ?tm=) Fallback │
 │                                                        │
 │  5. Deterministic Scene Parser (< 1ms, Zero AI):       │
-│     Extract clean title, season, episode, quality,     │
-│     source, codec, bit-depth, HDR, audio, channels     │
+│     Inspect job name + inner files[] names; strip site │
+│     junk (MTV Cinemas / SkyPop); handle 1440p/AV1/Opus │
+│     and enforce sequel-number + year parity guards     │
 │                                                        │
 │  6. Dynamic Stream Labeling & Permalinks:              │
 │     Format multi-line stream description and route     │
@@ -83,17 +85,8 @@ Stremio / Nuvio Client
    - Automatically synchronizes **Torrents** (`/torrents/mylist`), **Web Downloads / DDL** (`/webdl/mylist`), and **Usenet** (`/usenet/mylist`) in parallel via `Promise.allSettled`.
    - Single-file web downloads are automatically synthesized into a virtual files array for universal handling.
 2. **Deterministic Scene Parser (`src/parser.ts`):**
-   - High-performance regex parser that extracts:
-     - `cleanTitle`: Title stripped of scene noise, brackets, and extensions.
-     - `season` & `episode`: Extracts `S01E03`, `1x03`, multi-episodes (`S01E01-E02`), and season packs (`S01`, `Season 1`).
-     - `resolution`: `4K`, `1080p`, `720p`, `480p`.
-     - `source` & `codec`: `WEB-DL`, `BluRay`, `HEVC`/`x265`, `x264`, `AV1`.
-     - `bitDepth`: `10-bit`, `12-bit`, `8-bit`.
-     - `hdrFormats`: `DV`, `HDR10+`, `HDR10`, `HDR`, `HLG`.
-     - `audioFormats`: `Dolby Atmos`, `TrueHD`, `DDP`, `AC3`, `DTS-HD MA`, `DTS`, `AAC`, `FLAC`.
-     - `channels`: `7.1`, `5.1`, `2.0`.
-     - `languages`: Bengali, Hindi, English, Tamil, Telugu, Malayalam, Kannada, Dual/Multi Audio, etc.
-   - `titlesMatch()`: Normalizes punctuation, strips articles (`the`), converts Roman numerals (`Part II` -> `Part 2`), and computes token-set overlap.
+   - Deterministic parser extracts `cleanTitle`, `season`, `episode`, `resolution` (`4K`, `1440p`, `1080p`, `720p`, `480p`), `source`, `codec`, `bitDepth`, `hdrFormats`, `audioFormats`, `channels`, `languages`, and explicit `[tt...]` / `[tmdb-...]` IDs, while stripping website tags (`MTV Cinemas`, `SkyPop`, `SkyMoviesHD`).
+   - `titlesMatch()`: Normalizes punctuation, strips articles (`the`), converts Roman numerals, enforces sequel-number parity (`Paglu !== Paglu 2`), and requires year/ID parity before auto-tagging.
    - `isSampleOrJunk()`: Filters out `sample.mkv`, trailers, featurettes, `.nfo`, and files $< 80\text{ MB}$.
 3. **Dynamic Stream Labeling & Permalinks:**
    - Multi-line description template rendering full release metadata.
@@ -121,9 +114,8 @@ Stremio / Nuvio Client
 - If an invalid key is supplied, network errors are caught and logged, returning `null` so streaming never breaks.
 
 ### Anti-Inspection & DevTools Hardening
-- **Zero-Keystroke Network Traffic:** Manifest tokens are generated 100% client-side in browser memory using Web Crypto AES-256-GCM. No HTTP requests are fired while typing.
-- **Encrypted Key Testing:** When clicking "Test Key", the client transmits an encrypted token (`enc_...`), never the plaintext API key.
-- **Sanitized Responses:** The `/api/test-key` endpoint strips user email addresses and internal account IDs, returning only clean boolean verification status.
+- **Server-Side HKDF + AES-256-GCM (`enc3_`):** Credentials are sealed server-side with AAD binding via same-origin `POST /api/encrypt-config` (`enc2_` and legacy `enc_` remain backward-compatible). Plaintext keys never appear in manifest URLs or `/stream` JSON.
+- **Rate-Limited Key Testing:** When clicking "Test Key", the client sends an encrypted token (`enc3_`) or same-origin `POST` (`25 req/min`), returning clean boolean status with account IDs/emails stripped.
 - **Console & Scope Shielding:** All client scripts run inside an isolated IIFE with no variables exposed on `window`. All `console` logging methods are suppressed.
 - **Strict Anti-Caching Headers:** Every response is served with `Cache-Control: no-store, no-cache, must-revalidate`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer`.
 
