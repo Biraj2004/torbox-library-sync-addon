@@ -40,9 +40,13 @@ export function renderErrorPage(options: ErrorPageOptions): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>${statusCode} - ${escapeHtml(title)} | ${ADDON_NAME}</title>
 <meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#090b0e" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="shortcut icon" href="/favicon.svg" />
-<link rel="apple-touch-icon" href="/logo.svg" />
+<link rel="apple-touch-icon" sizes="512x512" href="/logo.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
 <style>
   :root {
     --bg-base: #090b0e;
@@ -68,14 +72,14 @@ export function renderErrorPage(options: ErrorPageOptions): string {
 
   html, body {
     width: 100%;
-    height: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
-    overflow: hidden;
-    background: var(--bg-base);
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    background: radial-gradient(900px 480px at 50% -10%, rgba(37, 99, 235, 0.14), transparent 65%), var(--bg-base);
     color: var(--text-primary);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     -webkit-text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
   }
 
   body {
@@ -377,7 +381,7 @@ export function renderErrorPage(options: ErrorPageOptions): string {
   </div>
 
   <div class="footer-text">
-    Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a> • <a href="https://github.com/Biraj2004/torbox-library-sync-addon" target="_blank" rel="noopener noreferrer">Torbox Library Sync Addon</a> • Open Source (AGPLv3)
+    Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a> • <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">UnifiedMeta</a> • <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">Dupur Matinee</a> • <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer">Nuvio Web</a> • Open Source (AGPLv3)
   </div>
 </div>
 </body>

@@ -46,11 +46,15 @@ export function configurePage(status?: ConfigureViewStatus): string {
 <meta name="twitter:image:alt" content="Torbox Library Sync Addon" />
 
 <!-- Favicons & Manifest -->
+<meta name="theme-color" content="#090b0e" />
 <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <link rel="icon" type="image/png" sizes="512x512" href="/logo.png" />
 <link rel="shortcut icon" href="/favicon.svg" />
 <link rel="apple-touch-icon" sizes="512x512" href="/logo.png" />
 <link rel="manifest" href="/site.webmanifest" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
 
 <!-- Structured Data for SEO, AEO, and Rich Snippets -->
 <script type="application/ld+json">
@@ -64,9 +68,9 @@ export function configurePage(status?: ConfigureViewStatus): string {
       "applicationCategory": "MultimediaApplication",
       "operatingSystem": "Windows, macOS, Linux, Android, iOS, Android TV",
       "url": "https://torbox-library-sync-addon.vercel.app/configure",
-      "description": "High-performance Stremio and Nuvio addon synchronizing personal TorBox cloud storage (Torrents, Web Downloads, and Usenet) with sub-millisecond deterministic metadata matching.",
+      "description": "High-performance Stremio and Nuvio addon synchronizing personal TorBox cloud storage (Torrents, Web Downloads, and Usenet) with multi-signal metadata matching.",
       "image": "https://torbox-library-sync-addon.vercel.app/og-image.png",
-      "softwareVersion": "2.0.0",
+      "softwareVersion": "2.1.0",
       "license": "https://www.gnu.org/licenses/agpl-3.0.html",
       "offers": {
         "@type": "Offer",
@@ -106,10 +110,10 @@ export function configurePage(status?: ConfigureViewStatus): string {
         },
         {
           "@type": "Question",
-          "name": "How does metadata matching work without AI latency?",
+          "name": "How does metadata matching avoid wrong mappings?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "It features a deterministic scene parser that cleans raw filenames, strips release groups, audio tags, and codec noise, and matches against Cinemeta, IMDb, TVDB, and MDBList in under 1 millisecond with zero external AI delays."
+            "text": "It prioritizes explicit IMDb/TMDB IDs in TorBox tags or filenames, inspects inner WebDL video filenames, enforces sequel-number and year parity, and falls back to Cinemeta, IMDb, Wikidata multilingual aliases, and MDBList without external AI delays."
           }
         },
         {
@@ -117,7 +121,7 @@ export function configurePage(status?: ConfigureViewStatus): string {
           "name": "Is my TorBox API key secure?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. The addon operates completely statelessly. Credentials are encrypted client-side in browser memory using AES-256-GCM via the Web Crypto API before generating installable manifest links. No user keys are stored in any database or disk."
+            "text": "Yes. The addon is completely stateless. Keys are sealed server-side via same-origin HKDF-SHA256 + AES-256-GCM with AAD binding (enc3_) and stripped from /stream JSON via tokenized /play CDN redirects."
           }
         }
       ]
@@ -167,24 +171,49 @@ export function configurePage(status?: ConfigureViewStatus): string {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
     line-height: 1.5;
-    background: var(--bg-base);
+    background: radial-gradient(960px 520px at 50% -8%, rgba(37, 99, 235, 0.16), transparent 65%), var(--bg-base);
     color: var(--text-primary);
     padding: 24px 16px;
+    -webkit-font-smoothing: antialiased;
   }
 
   .container {
     width: 100%;
-    max-width: 540px;
-    background: var(--bg-surface);
+    max-width: 560px;
+    background: linear-gradient(180deg, rgba(23, 28, 40, 0.96) 0%, rgba(17, 20, 27, 0.98) 100%);
     border: 1px solid var(--border-subtle);
-    border-radius: 14px;
+    border-top-color: rgba(59, 130, 246, 0.35);
+    border-radius: 16px;
     padding: 28px;
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.02) inset;
     position: relative;
     overflow: hidden;
+  }
+
+  button, a {
+    cursor: pointer;
+  }
+
+  button:focus-visible, a:focus-visible, input:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 2px;
+  }
+
+  .version-pill {
+    display: inline-flex;
+    align-items: center;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: #93c5fd;
+    background: rgba(37, 99, 235, 0.14);
+    border: 1px solid rgba(59, 130, 246, 0.28);
+    padding: 2px 7px;
+    border-radius: 999px;
+    flex-shrink: 0;
   }
 
   .header {
@@ -494,7 +523,7 @@ export function configurePage(status?: ConfigureViewStatus): string {
     border: 1px solid var(--border-subtle);
     border-radius: 6px;
     padding: 10px 12px;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 12px;
     color: var(--text-muted);
     word-break: break-all;
@@ -507,6 +536,11 @@ export function configurePage(status?: ConfigureViewStatus): string {
   .url-box.active {
     color: #38bdf8;
     border-color: rgba(56, 189, 248, 0.3);
+  }
+
+  .url-box.error-state {
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.35);
   }
 
   .instructions {
@@ -526,8 +560,62 @@ export function configurePage(status?: ConfigureViewStatus): string {
 
   .tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 10px;
+  }
+
+  .ecosystem-strip {
+    margin-top: 18px;
+    padding: 12px 14px;
+    background: rgba(11, 14, 20, 0.72);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+  }
+
+  .ecosystem-title {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+  }
+
+  .ecosystem-links {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+
+  .eco-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    text-decoration: none;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  }
+
+  .eco-card:hover {
+    border-color: rgba(59, 130, 246, 0.45);
+    background: #1c222e;
+    transform: translateY(-1px);
+  }
+
+  .eco-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .eco-desc {
+    font-size: 10.5px;
+    color: var(--text-secondary);
+    line-height: 1.35;
   }
 
   .tab-btn {
@@ -577,6 +665,9 @@ export function configurePage(status?: ConfigureViewStatus): string {
     }
     h1 {
       font-size: 16px;
+    }
+    .ecosystem-links {
+      grid-template-columns: 1fr;
     }
   }
 
@@ -664,6 +755,7 @@ export function configurePage(status?: ConfigureViewStatus): string {
       <div class="title-left">
         <img src="/logo.svg" alt="Torbox Logo" class="logo-img" />
         <h1>${ADDON_NAME}</h1>
+        <span class="version-pill">v2.1</span>
       </div>
       <a href="https://github.com/Biraj2004/torbox-library-sync-addon" target="_blank" rel="noopener noreferrer" class="github-link" title="GitHub Repository" aria-label="GitHub Repository">
         <svg viewBox="0 0 16 16">
@@ -678,11 +770,11 @@ export function configurePage(status?: ConfigureViewStatus): string {
     hasEnvKeys
       ? `<div class="env-banner">
           <svg class="banner-icon" viewBox="0 0 16 16"><path d="M16 8A8 8 0 1 1 0 8a8 8 0 0 1 16 0zm-3.97-3.03a.75.75 0 0 0-1.08.022L7.477 9.417 5.384 7.323a.75.75 0 0 0-1.06 1.06L6.97 11.03a.75.75 0 0 0 1.079-.02l3.992-4.99a.75.75 0 0 0-.01-1.05z"/></svg>
-          <div><strong>Environment Configuration Loaded:</strong> Keys detected from your server. Install directly or generate encrypted portable links below.</div>
+          <div><strong>Environment Configuration Loaded:</strong> Keys detected from your server. Install directly or generate sealed <code>enc3_</code> portable links below.</div>
         </div>`
       : `<div class="crypto-banner">
           <svg class="banner-icon" viewBox="0 0 16 16"><path d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7A1.5 1.5 0 0 0 3 8.5v5A1.5 1.5 0 0 0 4.5 15h7a1.5 1.5 0 0 0 1.5-1.5v-5A1.5 1.5 0 0 0 11.5 7V4.5A3.5 3.5 0 0 0 8 1zm2 6H6V4.5a2 2 0 1 1 4 0V7z"/></svg>
-          <div><strong>Encrypted &amp; Masked:</strong> Keys are transformed into a tamper-proof AES-256-GCM token. No plain API keys are ever visible in the manifest URL.</div>
+          <div><strong>HKDF + AES-256-GCM Sealed:</strong> Keys are sealed into an AAD-bound <code>enc3_</code> token (legacy <code>enc2_</code>/<code>enc_</code> links remain supported). Raw API keys never appear in stream URLs.</div>
         </div>`
   }
 
@@ -754,10 +846,11 @@ export function configurePage(status?: ConfigureViewStatus): string {
   </form>
 
   <div class="instructions">
-    <div class="instructions-title">Installation Guides</div>
+    <div class="instructions-title">Installation &amp; WebDL Matching Guides</div>
     <div class="tabs">
       <button type="button" class="tab-btn active" data-tab="stremio-guide">Stremio</button>
       <button type="button" class="tab-btn" data-tab="nuvio-guide">Nuvio</button>
+      <button type="button" class="tab-btn" data-tab="matching-guide">WebDL &amp; IDs</button>
     </div>
     <div class="tab-content active" id="stremio-guide">
       <ol>
@@ -768,22 +861,47 @@ export function configurePage(status?: ConfigureViewStatus): string {
     </div>
     <div class="tab-content" id="nuvio-guide">
       <ol>
-        <li>Click <strong>Copy Addon Manifest URL</strong> above.</li>
-        <li>Open <strong>Nuvio</strong> (Web, Desktop, or Mobile).</li>
+        <li>Click <strong>Open in Nuvio</strong> or <strong>Copy Addon Manifest URL</strong> above.</li>
+        <li>Open <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">Nuvio Web</a> (or Nuvio Desktop / Mobile).</li>
         <li>Navigate to <strong>Settings</strong> &rarr; <strong>Plugins / Addons</strong> &rarr; <strong>Add Custom Addon</strong>.</li>
-        <li>Paste your generated manifest URL and confirm.</li>
+        <li>Paste your generated <code>enc3_</code> manifest URL and confirm.</li>
       </ol>
+    </div>
+    <div class="tab-content" id="matching-guide">
+      <ol>
+        <li><strong>PixelDrain / Web Downloads:</strong> Paste direct download links (e.g. <code>pixeldrain.com/api/file/&lt;id&gt;?download</code>) into TorBox Web Downloads so the <code>.mkv</code> filename is preserved.</li>
+        <li><strong>Zero-Ambiguity Exact Lock:</strong> Include <code>[tt1234567]</code> or <code>[tmdb-12345]</code> in the TorBox tag or filename for instant, rename-proof matching.</li>
+        <li><strong>Regional &amp; Bengali Catalogs:</strong> Pairs seamlessly with <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">Dupur Matinee</a> and <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">UnifiedMeta</a>.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="ecosystem-strip">
+    <div class="ecosystem-title">Hosted Ecosystem Suite</div>
+    <div class="ecosystem-links">
+      <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer" class="eco-card">
+        <span class="eco-name">UnifiedMeta &nearr;</span>
+        <span class="eco-desc">Metadata &amp; anime catalog sync</span>
+      </a>
+      <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer" class="eco-card">
+        <span class="eco-name">Dupur Matinee &nearr;</span>
+        <span class="eco-desc">Curated Bengali cinema archive</span>
+      </a>
+      <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer" class="eco-card">
+        <span class="eco-name">Nuvio Web &nearr;</span>
+        <span class="eco-desc">Streaming web client</span>
+      </a>
     </div>
   </div>
 
   <div class="footer-credits">
     <span>Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a></span>
     <span class="sep">•</span>
-    <a href="https://github.com/Biraj2004/UNI-Metadata-Sync" target="_blank" rel="noopener noreferrer">UnifiedMeta</a>
+    <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">UnifiedMeta</a>
     <span class="sep">•</span>
-    <a href="https://github.com/Biraj2004/Unified-Poster--Addon" target="_blank" rel="noopener noreferrer">UnifiedPoster</a>
+    <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">Dupur Matinee</a>
     <span class="sep">•</span>
-    <a href="https://github.com/Biraj2004/nuvio-web-enhanced" target="_blank" rel="noopener noreferrer">Nuvio Web</a>
+    <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer">Nuvio Web</a>
     <span class="sep">•</span>
     <a href="https://github.com/Biraj2004/torbox-library-sync-addon" target="_blank" rel="noopener noreferrer">Source Code</a>
     <span class="sep">•</span>
@@ -801,7 +919,7 @@ export function configurePage(status?: ConfigureViewStatus): string {
 
   function cleanInput(val) {
     if (!val) return "";
-    return val.trim().replace(/^["']|["']$/g, "").trim();
+    return val.trim().replace(/^["']|["']$/g, "").replace(/^bearer\s+/i, "").trim();
   }
 
   // Seal credentials server-side via same-origin HKDF + AES-256-GCM (zero encryption secret in client HTML)
@@ -813,9 +931,12 @@ export function configurePage(status?: ConfigureViewStatus): string {
         body: JSON.stringify(cfg)
       });
       var data = await res.json();
-      return data.token || null;
+      if (!res.ok || !data.token) {
+        return { error: data.error || ('Encryption failed (HTTP ' + res.status + ')') };
+      }
+      return { token: data.token };
     } catch (e) {
-      return null;
+      return { error: 'Network error while generating sealed link.' };
     }
   }
 
@@ -874,15 +995,22 @@ export function configurePage(status?: ConfigureViewStatus): string {
       tvdbApiKey: tvdb || undefined
     };
 
-    var token = await encryptConfigServer(cfg);
-    if (token) {
-      currentToken = token;
+    var sealed = await encryptConfigServer(cfg);
+    if (sealed && sealed.token) {
+      currentToken = sealed.token;
       var fullUrl = manifestUrl(currentToken);
       urlBox.textContent = fullUrl;
       urlBox.className = 'url-box active';
       installStremio.disabled = false;
       installNuvio.disabled = false;
       copyBtn.disabled = false;
+    } else {
+      currentToken = "";
+      urlBox.textContent = (sealed && sealed.error) ? sealed.error : 'Unable to seal manifest URL right now.';
+      urlBox.className = 'url-box error-state';
+      installStremio.disabled = true;
+      installNuvio.disabled = true;
+      copyBtn.disabled = true;
     }
   }
 
@@ -968,14 +1096,37 @@ export function configurePage(status?: ConfigureViewStatus): string {
     window.open(target, '_blank');
   });
 
-  // Copy Addon Link
-  document.getElementById('copyUrlBtn').addEventListener('click', function() {
+  // Copy Addon Link (with safe fallback for non-HTTPS localhost / mobile webviews)
+  document.getElementById('copyUrlBtn').addEventListener('click', async function() {
     if (!currentToken) return;
     var url = manifestUrl(currentToken);
-    navigator.clipboard.writeText(url);
     var btn = document.getElementById('copyUrlBtn');
     var orig = btn.textContent;
-    btn.textContent = 'Copied to clipboard';
+    var copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch (_err) {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (_err2) {
+        copied = false;
+      }
+    }
+    btn.textContent = copied ? 'Copied to clipboard' : 'Select URL box below to copy';
     setTimeout(function() { btn.textContent = orig; }, 1800);
   });
 
