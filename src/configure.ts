@@ -466,33 +466,45 @@ export function configurePage(status?: ConfigureViewStatus): string {
     justify-content: center;
     padding: 10px 14px;
     min-height: 40px;
-    border-radius: 6px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     text-decoration: none;
     border: 1px solid transparent;
-    transition: all 0.15s ease;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
     text-align: center;
   }
 
   .btn-primary {
-    background: var(--accent);
+    background: linear-gradient(180deg, #3b82f6 0%, var(--accent) 100%);
     color: #fff;
+    border-color: rgba(147, 197, 253, 0.28);
+    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .btn-primary:hover:not(:disabled) {
-    background: var(--accent-hover);
+    background: linear-gradient(180deg, #2563eb 0%, var(--accent-hover) 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 12px 26px rgba(37, 99, 235, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   }
 
   .btn-secondary {
     background: var(--bg-elevated);
     border-color: var(--border-subtle);
     color: var(--text-primary);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
   .btn-secondary:hover:not(:disabled) {
     background: #1c222e;
+    border-color: #2b3344;
+    transform: translateY(-1px);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
+  }
+
+  .btn:active:not(:disabled) {
+    transform: translateY(0);
   }
 
   .btn-full {
@@ -722,29 +734,44 @@ export function configurePage(status?: ConfigureViewStatus): string {
     margin-top: 22px;
     padding-top: 16px;
     border-top: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: 11.5px;
+    line-height: 1.5;
     color: var(--text-muted);
     display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
+  }
+
+  .footer-row {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    text-align: center;
+    gap: 6px 10px;
+  }
+
+  .footer-label {
+    color: var(--text-muted);
+    font-weight: 500;
   }
 
   .footer-credits a {
     color: var(--text-secondary);
     text-decoration: none;
+    font-weight: 500;
     transition: color 0.15s ease;
   }
 
   .footer-credits a:hover {
-    color: #60a5fa;
+    color: #93c5fd;
     text-decoration: underline;
   }
 
   .footer-credits .sep {
     color: var(--border-hover);
+    user-select: none;
   }
 </style>
 </head>
@@ -894,19 +921,28 @@ export function configurePage(status?: ConfigureViewStatus): string {
     </div>
   </div>
 
-  <div class="footer-credits">
-    <span>Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a></span>
-    <span class="sep">•</span>
-    <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">UnifiedMeta</a>
-    <span class="sep">•</span>
-    <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">Dupur Matinee</a>
-    <span class="sep">•</span>
-    <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer">Nuvio Web</a>
-    <span class="sep">•</span>
-    <a href="https://github.com/Biraj2004/torbox-library-sync-addon" target="_blank" rel="noopener noreferrer">Source Code</a>
-    <span class="sep">•</span>
-    <a href="https://github.com/Biraj2004/torbox-library-sync-addon/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GNU AGPLv3</a>
-  </div>
+  <footer class="footer-credits">
+    <div class="footer-row">
+      <span>Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a></span>
+      <span class="sep">•</span>
+      <a href="https://github.com/Biraj2004/torbox-library-sync-addon/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GNU AGPLv3</a>
+    </div>
+    <div class="footer-row">
+      <span class="footer-label">Hosted Suite:</span>
+      <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">UnifiedMeta</a>
+      <span class="sep">•</span>
+      <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">Dupur Matinee</a>
+      <span class="sep">•</span>
+      <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer">Nuvio Web</a>
+    </div>
+    <div class="footer-row">
+      <span>Personal Stateless Sync</span>
+      <span class="sep">•</span>
+      <a href="https://github.com/Biraj2004/torbox-library-sync-addon" target="_blank" rel="noopener noreferrer">Source Code</a>
+      <span class="sep">•</span>
+      <a href="https://github.com/Biraj2004/torbox-library-sync-addon/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+    </div>
+  </footer>
 </div>
 
 <script>

@@ -285,3 +285,24 @@ test("POST /api/encrypt-config rejects cross-origin requests", async () => {
     assert.equal(res.status, 403);
   });
 });
+
+test("Error pages (404 and 501) render multi-line theme-matched HTML for browsers and JSON for APIs", async () => {
+  await withServer(async (baseUrl) => {
+    const html404 = await fetch(`${baseUrl}/does-not-exist`, { headers: { accept: "text/html" } });
+    assert.equal(html404.status, 404);
+    const body404 = await html404.text();
+    assert.ok(body404.includes("404 • Not Found"), "404 page should show status badge");
+    assert.ok(body404.includes("footer-stack"), "404 page should use multi-line footer-stack");
+
+    const html501 = await fetch(`${baseUrl}/catalog/movie/example.json`, { headers: { accept: "text/html" } });
+    assert.equal(html501.status, 501);
+    const body501 = await html501.text();
+    assert.ok(body501.includes("501 • Not Implemented"), "501 page should show Not Implemented badge");
+    assert.ok(body501.includes("UnifiedMeta"), "501 page should cross-link hosted suite");
+
+    const json501 = await fetch(`${baseUrl}/catalog/movie/example.json`, { headers: { accept: "application/json" } });
+    assert.equal(json501.status, 501);
+    const jsonBody = await json501.json();
+    assert.equal(jsonBody.error, "Not Implemented");
+  });
+});

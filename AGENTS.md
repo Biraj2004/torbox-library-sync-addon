@@ -60,9 +60,9 @@ Stremio / Nuvio Client
 │     └── Tier 3: MDBList Exact ID (?i= / ?tm=) Fallback │
 │                                                        │
 │  5. Deterministic Scene Parser (< 1ms, Zero AI):       │
-│     Inspect job name + inner files[] names; strip site │
-│     junk (MTV Cinemas / SkyPop); handle 1440p/AV1/Opus │
-│     and enforce sequel-number + year parity guards     │
+│     Inspect job name + inner files[] names; strip      │
+│     domain wrappers; handle 1440p/AV1/Opus and enforce │
+│     sequel-number + year parity guards                 │
 │                                                        │
 │  6. Dynamic Stream Labeling & Permalinks:              │
 │     Format multi-line stream description and route     │
@@ -85,8 +85,8 @@ Stremio / Nuvio Client
    - Automatically synchronizes **Torrents** (`/torrents/mylist`), **Web Downloads / DDL** (`/webdl/mylist`), and **Usenet** (`/usenet/mylist`) in parallel via `Promise.allSettled`.
    - Single-file web downloads are automatically synthesized into a virtual files array for universal handling.
 2. **Deterministic Scene Parser (`src/parser.ts`):**
-   - Deterministic parser extracts `cleanTitle`, `season`, `episode`, `resolution` (`4K`, `1440p`, `1080p`, `720p`, `480p`), `source`, `codec`, `bitDepth`, `hdrFormats`, `audioFormats`, `channels`, `languages`, and explicit `[tt...]` / `[tmdb-...]` IDs, while stripping website tags (`MTV Cinemas`, `SkyPop`, `SkyMoviesHD`).
-   - `titlesMatch()`: Normalizes punctuation, strips articles (`the`), converts Roman numerals, enforces sequel-number parity (`Paglu !== Paglu 2`), and requires year/ID parity before auto-tagging.
+   - Deterministic parser extracts `cleanTitle`, `season`, `episode`, `resolution` (`4K`, `1440p`, `1080p`, `720p`, `480p`), `source`, `codec`, `bitDepth`, `hdrFormats`, `audioFormats`, `channels`, `languages`, and explicit `[tt...]` / `[tmdb-...]` IDs, while stripping bracketed portal/domain wrappers.
+   - `titlesMatch()`: Normalizes punctuation, strips articles (`the`), converts Roman numerals, enforces sequel-number parity (e.g., `Title` !== `Title 2`), and requires year/ID parity before auto-tagging.
    - `isSampleOrJunk()`: Filters out `sample.mkv`, trailers, featurettes, `.nfo`, and files $< 80\text{ MB}$.
 3. **Dynamic Stream Labeling & Permalinks:**
    - Multi-line description template rendering full release metadata.

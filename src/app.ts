@@ -798,15 +798,19 @@ app.get("/stream/:type/:id.json", async (req, res) => {
   }
 });
 
+function prefersJsonResponse(req: Request): boolean {
+  const accept = req.headers.accept ?? "";
+  if (req.xhr || req.path.startsWith("/api/") || accept.includes("application/json")) {
+    return true;
+  }
+  return req.path.endsWith(".json") && !accept.includes("text/html");
+}
+
 // Config-scoped middleware for multi-tenant deployments
 function withConfig(req: Request, res: Response, next: NextFunction): void {
   const config = decodeConfig(req.params.config);
   if (!config) {
-    const isJson =
-      req.xhr ||
-      req.path.endsWith(".json") ||
-      (req.headers.accept && req.headers.accept.includes("application/json"));
-    if (isJson) {
+    if (prefersJsonResponse(req)) {
       res.status(400).json({ error: "Invalid or missing addon configuration." });
       return;
     }
@@ -854,15 +858,34 @@ app.get("/:config/stream/:type/:id.json", withConfig, async (req, res) => {
   }
 });
 
+// 501 Handler for unsupported Stremio addon resources (this addon only implements manifest + stream + play)
+function sendNotImplemented(req: Request, res: Response): void {
+  if (prefersJsonResponse(req)) {
+    res.status(501).json({
+      error: "Not Implemented",
+      message: "This addon provides personal cloud streams only and does not implement catalog, meta, or subtitles resources.",
+      path: req.path,
+    });
+    return;
+  }
+
+  res.status(501).type("html").send(
+    renderErrorPage({
+      statusCode: 501,
+      title: "Resource Not Implemented",
+      message: "Torbox Library Sync provides personal cloud stream playback only. Catalog, metadata, and subtitle resources are handled by dedicated addons like UnifiedMeta or Dupur Matinee.",
+      path: req.originalUrl || req.path,
+    })
+  );
+}
+
+app.all(["/catalog/*", "/meta/*", "/subtitles/*", "/:config/catalog/*", "/:config/meta/*", "/:config/subtitles/*"], (req: Request, res: Response) => {
+  sendNotImplemented(req, res);
+});
+
 // 404 Handler for all unknown routes
 app.use((req: Request, res: Response) => {
-  const isJson =
-    req.xhr ||
-    req.path.endsWith(".json") ||
-    req.path.startsWith("/api/") ||
-    (req.headers.accept && req.headers.accept.includes("application/json"));
-
-  if (isJson) {
+  if (prefersJsonResponse(req)) {
     res.status(404).json({ error: "Not Found", path: req.path });
     return;
   }
@@ -880,13 +903,7 @@ app.use((req: Request, res: Response) => {
 // Global 500 error handler
 app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
   console.error("Unhandled server error:", err);
-  const isJson =
-    req.xhr ||
-    req.path.endsWith(".json") ||
-    req.path.startsWith("/api/") ||
-    (req.headers.accept && req.headers.accept.includes("application/json"));
-
-  if (isJson) {
+  if (prefersJsonResponse(req)) {
     res.status(500).json({ error: "Internal Server Error" });
     return;
   }

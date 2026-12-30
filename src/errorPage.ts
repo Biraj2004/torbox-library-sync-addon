@@ -20,7 +20,8 @@ function escapeHtml(str: string): string {
 export function renderErrorPage(options: ErrorPageOptions): string {
   const { statusCode, title, message, path: reqPath } = options;
   const is404 = statusCode === 404;
-  const is500 = statusCode >= 500;
+  const is501 = statusCode === 501;
+  const is500 = statusCode >= 500 && !is501;
   const badgeColor = is500 ? "var(--danger)" : is404 ? "var(--accent)" : "var(--warning)";
   const badgeBg = is500
     ? "rgba(239, 68, 68, 0.12)"
@@ -32,6 +33,18 @@ export function renderErrorPage(options: ErrorPageOptions): string {
     : is404
     ? "rgba(37, 99, 235, 0.3)"
     : "rgba(245, 158, 11, 0.3)";
+  const statusLabel =
+    statusCode === 400
+      ? "Bad Request"
+      : statusCode === 403
+        ? "Forbidden"
+        : statusCode === 404
+          ? "Not Found"
+          : statusCode === 501
+            ? "Not Implemented"
+            : statusCode >= 500
+              ? "Server Error"
+              : "Request Error";
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -91,12 +104,13 @@ export function renderErrorPage(options: ErrorPageOptions): string {
 
   .error-card {
     width: 100%;
-    max-width: 480px;
-    background: var(--bg-surface);
+    max-width: 500px;
+    background: linear-gradient(180deg, rgba(23, 28, 40, 0.96) 0%, rgba(17, 20, 27, 0.98) 100%);
     border: 1px solid var(--border-subtle);
-    border-radius: 14px;
-    padding: 28px 24px;
-    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+    border-top-color: rgba(59, 130, 246, 0.32);
+    border-radius: 16px;
+    padding: 28px 26px 24px;
+    box-shadow: 0 22px 52px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.025) inset;
     display: flex;
     flex-direction: column;
     position: relative;
@@ -230,37 +244,57 @@ export function renderErrorPage(options: ErrorPageOptions): string {
     align-items: center;
     justify-content: center;
     gap: 8px;
-    padding: 9px 14px;
-    border-radius: 6px;
+    padding: 10px 15px;
+    border-radius: 8px;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
     text-decoration: none;
     border: 1px solid transparent;
-    transition: all 0.15s ease;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
     text-align: center;
-    min-height: 38px;
+    min-height: 40px;
+  }
+
+  .btn:focus-visible, .github-link:focus-visible, .footer-stack a:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: 2px;
   }
 
   .btn-primary {
-    background: var(--accent);
+    background: linear-gradient(180deg, #3b82f6 0%, var(--accent) 100%);
     color: #ffffff;
     grid-column: 1 / -1;
+    border-color: rgba(147, 197, 253, 0.28);
+    box-shadow: 0 8px 20px rgba(37, 99, 235, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   }
 
   .btn-primary:hover {
-    background: var(--accent-hover);
+    background: linear-gradient(180deg, #2563eb 0%, var(--accent-hover) 100%);
+    transform: translateY(-1px);
+    box-shadow: 0 12px 26px rgba(37, 99, 235, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+
+  .btn-primary:active {
+    transform: translateY(0);
   }
 
   .btn-secondary {
     background: var(--bg-elevated);
     border-color: var(--border-subtle);
     color: var(--text-primary);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
   .btn-secondary:hover {
     background: #1c222e;
     border-color: var(--border-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
+  }
+
+  .btn-secondary:active {
+    transform: translateY(0);
   }
 
   .btn svg {
@@ -270,23 +304,47 @@ export function renderErrorPage(options: ErrorPageOptions): string {
     flex-shrink: 0;
   }
 
-  .footer-text {
-    font-size: 11px;
+  .footer-stack {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    line-height: 1.5;
     color: var(--text-muted);
     text-align: center;
     border-top: 1px solid var(--border-subtle);
-    padding-top: 14px;
-    margin-top: 6px;
+    padding-top: 16px;
+    margin-top: 10px;
   }
 
-  .footer-text a {
+  .footer-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 10px;
+  }
+
+  .footer-label {
+    color: var(--text-muted);
+    font-weight: 500;
+  }
+
+  .footer-sep {
+    color: var(--border-hover);
+    user-select: none;
+  }
+
+  .footer-stack a {
     color: var(--text-secondary);
     text-decoration: none;
+    font-weight: 500;
     transition: color 0.15s ease;
   }
 
-  .footer-text a:hover {
-    color: var(--text-primary);
+  .footer-stack a:hover {
+    color: #93c5fd;
     text-decoration: underline;
   }
 
@@ -303,11 +361,15 @@ export function renderErrorPage(options: ErrorPageOptions): string {
     .actions-grid {
       grid-template-columns: 1fr;
     }
+    .footer-stack {
+      gap: 9px;
+      padding-top: 14px;
+    }
   }
 
   @media (orientation: landscape) and (max-height: 540px) {
     body {
-      padding: 8px;
+      padding: 10px;
     }
     .error-card {
       padding: 16px 20px;
@@ -335,13 +397,14 @@ export function renderErrorPage(options: ErrorPageOptions): string {
       margin-bottom: 10px;
     }
     .btn {
-      min-height: 32px;
+      min-height: 34px;
       padding: 6px 10px;
       font-size: 12px;
     }
-    .footer-text {
-      padding-top: 8px;
-      margin-top: 4px;
+    .footer-stack {
+      padding-top: 10px;
+      margin-top: 6px;
+      gap: 5px;
     }
   }
 </style>
@@ -358,7 +421,7 @@ export function renderErrorPage(options: ErrorPageOptions): string {
     </a>
   </div>
 
-  <div class="status-badge">${statusCode} • ${is404 ? "Not Found" : is500 ? "Server Error" : "Request Error"}</div>
+  <div class="status-badge">${statusCode} • ${statusLabel}</div>
 
   <h1 class="error-heading">${escapeHtml(title)}</h1>
   <p class="error-desc">${escapeHtml(message)}</p>
@@ -380,9 +443,28 @@ export function renderErrorPage(options: ErrorPageOptions): string {
     </button>
   </div>
 
-  <div class="footer-text">
-    Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a> • <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">UnifiedMeta</a> • <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">Dupur Matinee</a> • <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer">Nuvio Web</a> • Open Source (AGPLv3)
-  </div>
+  <footer class="footer-stack">
+    <div class="footer-line">
+      <span>Crafted by <a href="https://iambiraj.vercel.app" target="_blank" rel="noopener noreferrer">Biraj Sarkar</a></span>
+      <span class="footer-sep">•</span>
+      <a href="https://github.com/Biraj2004/torbox-library-sync-addon/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GNU AGPLv3</a>
+    </div>
+    <div class="footer-line">
+      <span class="footer-label">Hosted Suite:</span>
+      <a href="https://uni-metadata-sync.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">UnifiedMeta</a>
+      <span class="footer-sep">•</span>
+      <a href="https://dupur-matinee.newkid.workers.dev/" target="_blank" rel="noopener noreferrer">Dupur Matinee</a>
+      <span class="footer-sep">•</span>
+      <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer">Nuvio Web</a>
+    </div>
+    <div class="footer-line">
+      <span>Stateless &amp; Privacy-First</span>
+      <span class="footer-sep">•</span>
+      <a href="https://github.com/Biraj2004/torbox-library-sync-addon" target="_blank" rel="noopener noreferrer">Source Code</a>
+      <span class="footer-sep">•</span>
+      <a href="https://github.com/Biraj2004/torbox-library-sync-addon/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+    </div>
+  </footer>
 </div>
 </body>
 </html>`;

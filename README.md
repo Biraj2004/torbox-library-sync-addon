@@ -44,7 +44,7 @@ However, upon refreshing Stremio, the media often **still does not appear** beca
 ## Key Features
 
 - **Concurrent Multi-Namespace Synchronization:** Queries Torrents (`/torrents/mylist`), Web Downloads (`/webdl/mylist`), and Usenet (`/usenet/mylist`) simultaneously using `Promise.allSettled`, with automatic `bypass_cache=true` retry when newly uploaded WebDL links haven't propagated yet.
-- **Multi-Signal Deterministic Matching (< 1 ms, Zero AI):** Inspects TorBox tags, embedded `[tt...]`/`[tmdb-...]` IDs, inner `files[]` filenames (fixing PixelDrain/DDL jobs whose parent name is an ID), cleans release/website junk (`MTV Cinemas`, `SkyPop`, `SkyMoviesHD`), recognizes `1440p` / `AV1` / `Opus2.0`, enforces sequel-number & year parity (`Paglu` vs `Paglu 2`), and cross-checks Cinemeta, IMDb, Wikidata multilingual aliases, and MDBList.
+- **Multi-Signal Deterministic Matching (< 1 ms, Zero AI):** Inspects TorBox tags, embedded `[tt...]`/`[tmdb-...]` IDs, inner `files[]` filenames (fixing cloud-download jobs whose parent name is an opaque ID), strips domain/portal prefix tags, recognizes `1440p` / `AV1` / `Opus2.0`, enforces sequel-number & year parity (for example, distinguishing *Title* from *Title 2*), and cross-checks Cinemeta, IMDb, Wikidata multilingual aliases, and MDBList.
 - **Multi-Episode Pack Span Matching:** Resolves two-part and multi-episode files (e.g. `Show.S01E01-E02.mkv`, `1x01-02`, directory-based season packs) so clicking Episode 2 plays the episode file automatically.
 - **In-Flight Request Deduplication & Burst Caching:** Concurrent requests for the same user share a single in-flight network call, followed by a 20-second in-memory burst cache (`30s` refresh cooldown) for sub-millisecond responses and TorBox rate-limit protection.
 - **Stremio Playback Behavior Hints:** Sets `bingieGroup` for seamless episode auto-play, `filename` for external player title resolution, and `notWebReady` for smart browser fallback on complex codecs.
@@ -61,7 +61,7 @@ The addon synchronizes all three storage namespaces provided by TorBox simultane
 | Namespace | TorBox API Endpoint | Description |
 | :--- | :--- | :--- |
 | **Torrents** | `/v1/api/torrents/mylist` | Cached torrent magnets, multi-file releases, and season packs. |
-| **Web Downloads (DDL)** | `/v1/api/webdl/mylist` | Direct internet links, cyberlocker files (e.g. SkymoviesHD, Mega, Rapidgator), and single video files. |
+| **Web Downloads (DDL)** | `/v1/api/webdl/mylist` | Direct HTTP downloads, cloud-storage links, and single video files in your TorBox account. |
 | **Usenet** | `/v1/api/usenet/mylist` | Usenet NZB downloads and cached binaries. |
 
 All three categories are queried concurrently using `Promise.allSettled`, unified into an in-memory index, and routed to their respective permalink streaming handlers.
@@ -90,22 +90,21 @@ Stream responses are formatted dynamically following modern community standards 
 ### Live Example Renderings
 ```text
 TorBox WebDL [4K]
-Keu.Bole.Biplobi.Keu.Bole.Dakat.2026.2160p.HEVC.DS4K.WeB-DL.Bengali.AC3.5.1.x265-SkymoviesHD.mkv
+Example.Film.2024.2160p.HEVC.WEB-DL.AAC.5.1.x265-ARCHIVE.mkv
 🎥 WEB-DL 🎞️ x265
-🎧 AC3 🔊 5.1
+🎧 AAC 🔊 5.1
 📦 5.22 GB
-🌐 Bengali
-🔗 TorBox WebDL | 🏷️ SkymoviesHD
+🔗 TorBox WebDL | 🏷️ ARCHIVE
 ```
 
 ```text
 TorBox [1080p]
-Severance.S01E03.In.Perpetuity.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-FLUX.mkv
+Example.Series.S01E03.Pilot.1080p.WEB-DL.DDP5.1.Atmos.H.264-GROUP.mkv
 🎥 WEB-DL 🎞️ x264
 🎧 Dolby Atmos DDP 🔊 5.1
 📦 2.24 GB / 23.28 GB  🌱 18 seeders
 🌐 English
-🔗 TorBox Torrent | 🏷️ FLUX
+🔗 TorBox Torrent | 🏷️ GROUP
 ```
 
 ---
@@ -147,7 +146,7 @@ Severance.S01E03.In.Perpetuity.1080p.ATVP.WEB-DL.DDP5.1.Atmos.H.264-FLUX.mkv
 ### 1. Stateless Public Multi-Tenant Mode (Vercel)
 - Hosted at `https://torbox-library-sync-addon.vercel.app`.
 - **Zero Server Storage:** The server maintains no database and records no user API keys.
-- **HKDF + AES-256-GCM + Key-Free `/play/`:** API keys stay sealed inside `enc2_` manifest tokens (`POST /api/encrypt-config`, same-origin checked) and never appear inside stream URLs sent to players.
+- **HKDF + AES-256-GCM + Key-Free `/play/`:** API keys stay sealed inside `enc3_` manifest tokens (`POST /api/encrypt-config`, same-origin checked; legacy `enc2_`/`enc_` remain supported) and never appear inside stream URLs sent to players.
 
 ### 2. Local / Single-User Zero-Config Mode (`.env`)
 - When self-hosting or developing locally, set `TORBOX_API_KEY` (and `ENCRYPTION_KEY`) in `.env`.
@@ -234,6 +233,30 @@ The repository includes high-resolution, pixel-perfect brand assets ready for so
 | [`public/og-image.png`](public/og-image.png) | PNG | 1200 × 630 | Open Graph / Twitter social sharing preview banner |
 | [`public/logo.svg`](public/logo.svg) | SVG | Vector | Scalable vector logo mark with rounded squircle container |
 | [`public/favicon.svg`](public/favicon.svg) | SVG | 32 × 32 | High-contrast browser tab favicon filling 93% of canvas |
+
+---
+
+## Upstream & Open-Source Credits
+
+This addon relies on the open standards and community services below for metadata resolution and playback integration:
+
+| Upstream Project | Role |
+|---|---|
+| [**Stremio Addon Protocol**](https://github.com/Stremio/stremio-addon-sdk) | Addon manifest, `/stream/`, and playback hint specification |
+| [**TorBox API**](https://torbox.app) | Personal cloud storage listing (`/torrents`, `/webdl`, `/usenet`) and authenticated CDN `requestdl` links |
+| [**Cinemeta**](https://v3-cinemeta.strem.io) | Baseline movie/series title and year resolution |
+| [**Wikidata**](https://www.wikidata.org) | CC0 multilingual titles and alternate transliteration aliases |
+| [**IMDb Suggest**](https://www.imdb.com) & [**MDBList**](https://mdblist.com) | External ID parity (`tt...` / `tmdb-...`) and alternate title hints |
+| [**TheTVDB**](https://thetvdb.com) | Optional series episode mapping support |
+| **Express & TypeScript** | Lightweight stateless HTTP routing and strict type safety |
+
+---
+
+## Privacy & Legal Notice
+
+- **Bring Your Own Account:** You connect your own TorBox account and API key. The public server does not host, index, scrape, crawl, or redistribute third-party media files.
+- **Zero Tracking or Server Storage:** Requests pass through in memory with SHA-256 cache-key isolation and short-lived TTLs. No credentials, watch history, or library listings are logged or saved to disk.
+- **Intended Use:** Strictly for streaming personal backups, public-domain works, or legally licensed files already stored inside your own cloud storage.
 
 ---
 
