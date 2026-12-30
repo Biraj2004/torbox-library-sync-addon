@@ -859,7 +859,7 @@ export function configurePage(status?: ConfigureViewStatus): string {
 
     <div class="actions">
       <button type="button" class="btn btn-primary" id="installStremioBtn" disabled>Install in Stremio</button>
-      <button type="button" class="btn btn-secondary" id="installNuvioBtn" disabled>Open in Nuvio</button>
+      <button type="button" class="btn btn-secondary" id="installNuvioBtn" disabled>Open in Nuvio Web</button>
       <button type="button" class="btn btn-secondary btn-full" id="copyUrlBtn" disabled>Copy Addon Manifest URL</button>
     </div>
 
@@ -888,8 +888,8 @@ export function configurePage(status?: ConfigureViewStatus): string {
     </div>
     <div class="tab-content" id="nuvio-guide">
       <ol>
-        <li>Click <strong>Open in Nuvio</strong> or <strong>Copy Addon Manifest URL</strong> above.</li>
-        <li>Open <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">Nuvio Web</a> (or Nuvio Desktop / Mobile).</li>
+        <li>Click <strong>Open in Nuvio Web</strong> (copies your manifest URL automatically) or click <strong>Copy Addon Manifest URL</strong>.</li>
+        <li>Open custom <a href="https://nuvio-web-enhanced-rho.vercel.app/" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">Nuvio Web Enhanced</a> or the official <a href="https://nuvio.tv" target="_blank" rel="noopener noreferrer" style="color:#60a5fa;">Nuvio (nuvio.tv)</a> Desktop / Mobile client.</li>
         <li>Navigate to <strong>Settings</strong> &rarr; <strong>Plugins / Addons</strong> &rarr; <strong>Add Custom Addon</strong>.</li>
         <li>Paste your generated <code>enc3_</code> manifest URL and confirm.</li>
       </ol>
@@ -1125,43 +1125,44 @@ export function configurePage(status?: ConfigureViewStatus): string {
     window.location.href = manifestUrl(currentToken).replace(/^https?:/, 'stremio:');
   });
 
-  // Nuvio Open
-  document.getElementById('installNuvioBtn').addEventListener('click', function() {
+  async function copyToClipboard(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_err) {
+      // Fallback below for restricted webviews
+    }
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_err2) {
+      return false;
+    }
+  }
+
+  // Open custom hosted Nuvio Web Enhanced & pre-copy manifest URL
+  document.getElementById('installNuvioBtn').addEventListener('click', async function() {
     if (!currentToken) return;
-    var target = 'https://app.nuvio.stream/?addon=' + encodeURIComponent(manifestUrl(currentToken));
-    window.open(target, '_blank');
+    await copyToClipboard(manifestUrl(currentToken));
+    window.open('https://nuvio-web-enhanced-rho.vercel.app/settings', '_blank', 'noopener,noreferrer');
   });
 
   // Copy Addon Link (with safe fallback for non-HTTPS localhost / mobile webviews)
   document.getElementById('copyUrlBtn').addEventListener('click', async function() {
     if (!currentToken) return;
-    var url = manifestUrl(currentToken);
     var btn = document.getElementById('copyUrlBtn');
     var orig = btn.textContent;
-    var copied = false;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(url);
-        copied = true;
-      }
-    } catch (_err) {
-      copied = false;
-    }
-    if (!copied) {
-      try {
-        var ta = document.createElement('textarea');
-        ta.value = url;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch (_err2) {
-        copied = false;
-      }
-    }
+    var copied = await copyToClipboard(manifestUrl(currentToken));
     btn.textContent = copied ? 'Copied to clipboard' : 'Select URL box below to copy';
     setTimeout(function() { btn.textContent = orig; }, 1800);
   });

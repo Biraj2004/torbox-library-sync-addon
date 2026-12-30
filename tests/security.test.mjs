@@ -103,6 +103,9 @@ test("/configure HTML never leaks .env secret keys or hardcoded salts", async ()
     const html = await res.text();
     assert.ok(!html.includes("tb-super-secret-env-key-do-not-leak"), "plaintext .env key leaked into /configure HTML");
     assert.ok(!html.includes("MASTER_SALT"), "hardcoded MASTER_SALT leaked into client script");
+    assert.ok(html.includes("https://nuvio-web-enhanced-rho.vercel.app/settings"), "Open in Nuvio Web should target hosted Nuvio Web Enhanced");
+    assert.ok(html.includes("https://nuvio.tv"), "Nuvio guide should reference official nuvio.tv client");
+    assert.ok(!html.includes("nuvio.stream"), "legacy nuvio.stream reference should be removed");
   });
 });
 

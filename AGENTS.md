@@ -11,7 +11,7 @@
 - **Live Production URL:** [`https://torbox-library-sync-addon.vercel.app`](https://torbox-library-sync-addon.vercel.app)
 - **Author & Maintainer:** Biraj Sarkar ([https://iambiraj.vercel.app](https://iambiraj.vercel.app), `birajsarkar67@gmail.com`)
 - **License:** GNU Affero General Public License v3.0 (GNU AGPLv3) (Mandatory attribution to Biraj Sarkar, strict copyleft, no closed-source derivatives permitted)
-- **Target Applications:** [Stremio](https://stremio.com) (Desktop, Android, Web, Android TV) and [Nuvio](https://nuvio.stream) (Web, Desktop, Mobile)
+- **Target Applications:** [Stremio](https://stremio.com) (Desktop, Android, Web, Android TV), [Nuvio](https://nuvio.tv) (Desktop & Mobile), and [Nuvio Web Enhanced](https://nuvio-web-enhanced-rho.vercel.app/) (Custom Web Client)
 
 ---
 

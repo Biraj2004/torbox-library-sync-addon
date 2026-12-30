@@ -7,7 +7,7 @@
     <a href="https://torbox-library-sync-addon.vercel.app"><img src="https://img.shields.io/badge/Vercel-Live%20Deployment-000000?style=for-the-badge&logo=vercel" alt="Vercel" /></a>
     <a href="https://iambiraj.vercel.app"><img src="https://img.shields.io/badge/Author-Biraj%20Sarkar-000000?style=for-the-badge&logo=vercel" alt="Biraj Sarkar Portfolio" /></a>
     <a href="https://stremio.com"><img src="https://img.shields.io/badge/Client-Stremio-7B5BF5?style=for-the-badge&logo=stremio&logoColor=white" alt="Stremio" /></a>
-    <a href="https://nuvio.stream"><img src="https://img.shields.io/badge/Client-Nuvio-2563EB?style=for-the-badge" alt="Nuvio" /></a>
+    <a href="https://nuvio.tv"><img src="https://img.shields.io/badge/Client-Nuvio-2563EB?style=for-the-badge" alt="Nuvio" /></a>
     <a href="https://github.com/Biraj2004/torbox-library-sync-addon"><img src="https://img.shields.io/badge/GitHub-Repository-181717?style=for-the-badge&logo=github" alt="GitHub" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-red?style=for-the-badge" alt="License: GNU AGPLv3" /></a>
   </p>
@@ -114,7 +114,8 @@ Example.Series.S01E03.Pilot.1080p.WEB-DL.DDP5.1.Atmos.H.264-GROUP.mkv
 | Platform | Supported Clients | Setup Method |
 | :--- | :--- | :--- |
 | **Stremio** | Windows, macOS, Linux, Android, Android TV, Web | Click **Install in Stremio** or copy manifest URL into the search bar |
-| **Nuvio** | Web, Desktop, Mobile | Click **Open in Nuvio** or paste manifest URL in Add Custom Addon |
+| **Nuvio (Official)** | Desktop, Mobile ([nuvio.tv](https://nuvio.tv)) | Copy manifest URL and paste in **Settings -> Addons / Plugins -> Add Custom Addon** |
+| **Nuvio Web Enhanced** | Custom Vercel Web Client ([nuvio-web-enhanced-rho.vercel.app](https://nuvio-web-enhanced-rho.vercel.app/)) | Click **Open in Nuvio Web** (auto-copies manifest URL) and add inside `/settings` |
 
 ---
 
