@@ -309,3 +309,78 @@ test("Error pages (404 and 501) render multi-line theme-matched HTML for browser
     assert.equal(jsonBody.error, "Not Implemented");
   });
 });
+
+test("Gofile folder ID outer jobs resolve exact inner video file even inside multi-movie folders", async () => {
+  const realFetch = globalThis.fetch;
+  const sealed = encryptConfig({ torboxApiKey: "tb-gofile-secret-123" });
+
+  const gofileFilename =
+    "Avengers-Doomsday.2026.4K-2160p.10Bit.SDR.WEBRip.HI-TA-TE.LiNE-ENG.5.1.ESub.HEVC.x265-HDHub4u.Ag.mkv";
+  const parsedGofile = parseRelease(gofileFilename);
+  assert.equal(parsedGofile.cleanTitle, "Avengers Doomsday");
+  assert.equal(parsedGofile.year, 2026);
+  assert.equal(parsedGofile.resolution, "4K");
+  assert.equal(parsedGofile.source, "WEBRip");
+  assert.equal(parsedGofile.codec, "x265");
+  assert.equal(parsedGofile.bitDepth, 10);
+  assert.deepEqual(parsedGofile.channels, ["5.1"]);
+  assert.deepEqual(parsedGofile.languages, ["English", "Hindi", "Tamil", "Telugu"]);
+
+  await withServer(async (baseUrl) => {
+    globalThis.fetch = async (input, init) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (urlStr.startsWith(baseUrl)) {
+        return realFetch(input, init);
+      }
+      if (urlStr.includes("/meta/movie/tt21357150.json")) {
+        return Response.json({
+          meta: { id: "tt21357150", moviedb_id: 1003596, name: "Avengers: Doomsday", year: "2026", releaseInfo: "2026" },
+        });
+      }
+      if (urlStr.includes("/torrents/mylist") || urlStr.includes("/usenet/mylist")) {
+        return Response.json({ success: true, data: [] });
+      }
+      if (urlStr.includes("/webdl/mylist")) {
+        return Response.json({
+          success: true,
+          data: [
+            {
+              id: 888,
+              name: "fOUI1JLI",
+              size: 80_000_000_000,
+              download_present: true,
+              files: [
+                {
+                  id: 0,
+                  name: `fOUI1JLI/${gofileFilename}`,
+                  short_name: gofileFilename,
+                  size: 35_433_480_192,
+                },
+                {
+                  id: 1,
+                  name: "fOUI1JLI/Larger.Unrelated.Film.2025.4K.mkv",
+                  short_name: "Larger.Unrelated.Film.2025.4K.mkv",
+                  size: 44_000_000_000,
+                },
+              ],
+            },
+          ],
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    try {
+      const res = await realFetch(`${baseUrl}/${sealed}/stream/movie/tt21357150.json`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.streams.length, 1);
+      assert.equal(data.streams[0].name, "TorBox WebDL [4K]");
+      assert.ok(data.streams[0].url.includes("/play/webdl/888/0"), "must select matched file id 0 rather than larger decoy file id 1");
+      assert.ok(data.streams[0].title.includes("WEBRip"));
+      assert.ok(data.streams[0].title.includes("Hindi"));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});

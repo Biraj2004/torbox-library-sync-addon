@@ -348,7 +348,8 @@ export function parseRelease(rawName: string): ParsedRelease {
   let source: string | undefined;
   if (/remux/i.test(norm)) source = "REMUX";
   else if (/bluray|bdrip|brrip/i.test(norm)) source = "BluRay";
-  else if (/web[-_ .]?dl|webrip/i.test(norm)) source = "WEB-DL";
+  else if (/webrip/i.test(norm)) source = "WEBRip";
+  else if (/web[-_ .]?dl/i.test(norm)) source = "WEB-DL";
   else if (/hdrip/i.test(norm)) source = "HDRip";
   else if (/hdtv/i.test(norm)) source = "HDTV";
   else if (/dvdrip/i.test(norm)) source = "DVDRip";
@@ -399,30 +400,6 @@ export function parseRelease(rawName: string): ParsedRelease {
     channels.push(chanMatch[1].replace(/[ ._]/, "."));
   }
 
-  // Match Languages
-  const languages: string[] = [];
-  if (/\b(bengali|bangla)\b/i.test(fullNorm)) languages.push("Bengali");
-  if (/\bhindi\b/i.test(fullNorm)) languages.push("Hindi");
-  if (/\benglish\b/i.test(fullNorm)) languages.push("English");
-  if (/\btamil\b/i.test(fullNorm)) languages.push("Tamil");
-  if (/\btelugu\b/i.test(fullNorm)) languages.push("Telugu");
-  if (/\bmalayalam\b/i.test(fullNorm)) languages.push("Malayalam");
-  if (/\bkannada\b/i.test(fullNorm)) languages.push("Kannada");
-  if (/\b(dual\s*audio|dual)\b/i.test(fullNorm)) languages.push("Dual Audio");
-  if (/\b(multi\s*audio|multi)\b/i.test(fullNorm)) languages.push("Multi Audio");
-  if (/\bspanish|espanol\b/i.test(fullNorm)) languages.push("Spanish");
-  if (/\bfrench|vff|vfi\b/i.test(fullNorm)) languages.push("French");
-  if (/\bgerman\b/i.test(fullNorm)) languages.push("German");
-  if (/\bitalian\b/i.test(fullNorm)) languages.push("Italian");
-  if (/\bjapanese\b/i.test(fullNorm)) languages.push("Japanese");
-  if (/\bkorean\b/i.test(fullNorm)) languages.push("Korean");
-
-  // Release Group (e.g. -DupurMatinee, -SkymoviesHD, -FLUX)
-  const groupMatch = cleanName
-    .replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts|flv|wmv)$/i, "")
-    .match(/[-_]([a-zA-Z0-9]+)$/);
-  const group = groupMatch ? groupMatch[1] : undefined;
-
   // Uploader junk delimiters when year/resolution is missing
   const siteNoiseMatch = norm.match(
     /\b(?:full\s+movie|bangla\s+movie|bengali\s+movie|hindi\s+movie|new\s+bangla|dual\s+audio|bengali|bangla)\b/i,
@@ -448,11 +425,56 @@ export function parseRelease(rawName: string): ParsedRelease {
   }
 
   const titlePart = norm.substring(0, firstCutIndex);
+  const metaTail = fullNorm.substring(Math.min(firstCutIndex, fullNorm.length));
   const cleanTitle = titlePart
     .replace(/[^\x20-\x7E]+/g, " ")
     .replace(/[._\-()\[\]]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+
+  // Match Languages (full words anywhere + ISO/scene codes strictly inside post-title metadata)
+  const langSet = new Set<string>();
+  const addLang = (label: string) => { langSet.add(label); };
+  if (/\b(bengali|bangla|ben|bng)\b/i.test(fullNorm)) addLang("Bengali");
+  if (/\b(hindi|hin)\b/i.test(fullNorm)) addLang("Hindi");
+  if (/\b(english|eng)\b/i.test(fullNorm)) addLang("English");
+  if (/\b(tamil|tam)\b/i.test(fullNorm)) addLang("Tamil");
+  if (/\b(telugu|tel)\b/i.test(fullNorm)) addLang("Telugu");
+  if (/\b(malayalam|mal)\b/i.test(fullNorm)) addLang("Malayalam");
+  if (/\b(kannada|kan)\b/i.test(fullNorm)) addLang("Kannada");
+  if (/\b(spanish|espanol|spa)\b/i.test(fullNorm)) addLang("Spanish");
+  if (/\b(french|vff|vfi|fre|fra)\b/i.test(fullNorm)) addLang("French");
+  if (/\b(german|ger|deu)\b/i.test(fullNorm)) addLang("German");
+  if (/\b(italian|ita)\b/i.test(fullNorm)) addLang("Italian");
+  if (/\b(japanese|jpn)\b/i.test(fullNorm)) addLang("Japanese");
+  if (/\b(korean|kor)\b/i.test(fullNorm)) addLang("Korean");
+
+  // Two-letter uppercase/hyphenated track lists in release metadata (e.g. HI-TA-TE.LiNE-ENG)
+  const shortLangMap: Record<string, string> = {
+    HI: "Hindi",
+    TA: "Tamil",
+    TE: "Telugu",
+    BN: "Bengali",
+    EN: "English",
+    ML: "Malayalam",
+    KN: "Kannada",
+  };
+  for (const tokMatch of metaTail.matchAll(/(?:^|[.\s-])(HI|TA|TE|BN|EN|ML|KN)(?=[.\s-]|$)/g)) {
+    const mapped = shortLangMap[tokMatch[1]];
+    if (mapped) addLang(mapped);
+  }
+  if (/\b(dual\s*audio|dual)\b/i.test(fullNorm)) addLang("Dual Audio");
+  if (/\b(multi\s*audio|multi)\b/i.test(fullNorm)) addLang("Multi Audio");
+  const languages = Array.from(langSet);
+
+  // Release Group (e.g. -DupurMatinee, -FLUX, -HDHub4u.Ag)
+  const strippedExtName = cleanName.replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts|flv|wmv)$/i, "");
+  const groupMatch = strippedExtName.match(/[-_]([a-zA-Z0-9]+(?:\.[a-zA-Z0-9]{2,6})?)$/);
+  const groupCandidate = groupMatch ? groupMatch[1] : undefined;
+  const group =
+    groupCandidate && !/^(?:1080p|720p|480p|2160p|4k|x264|x265|hevc|av1|aac|ac3|ddp|eng|hin|tam|tel|ben|line|esub)$/i.test(groupCandidate)
+      ? groupCandidate
+      : undefined;
 
   return {
     cleanTitle,

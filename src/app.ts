@@ -6,7 +6,7 @@ import {
   getMyList,
   canForceRefresh,
   isItemReady,
-  getCandidateReleaseStrings,
+  getCandidateReleaseEntries,
   pickMainMovieFile,
   matchTorboxFileForEpisode,
   requestDirectDownloadUrl,
@@ -14,6 +14,7 @@ import {
   hasTag,
   mergeTags,
   testTorboxKey,
+  TorBoxFile,
   TorBoxMediaType,
   TorBoxTorrent,
 } from "./torbox";
@@ -227,6 +228,7 @@ type MatchTier = "verified-id" | "high" | "yearless-exact";
 interface MatchedTorrent {
   torrent: TorBoxTorrent;
   tier: MatchTier;
+  matchedFile?: TorBoxFile;
 }
 
 async function matchTorBoxLibrary(
@@ -239,29 +241,31 @@ async function matchTorBoxLibrary(
   if (readyItems.length === 0) return [];
 
   const matchedMap = new Map<string, MatchedTorrent>();
-  const recordMatch = (torrent: TorBoxTorrent, tier: MatchTier) => {
+  const recordMatch = (torrent: TorBoxTorrent, tier: MatchTier, matchedFile?: TorBoxFile) => {
     const k = `${torrent.mediaType}:${torrent.id}`;
     if (!matchedMap.has(k)) {
-      matchedMap.set(k, { torrent, tier });
+      matchedMap.set(k, { torrent, tier, matchedFile });
     }
   };
 
   // Tier 1: Direct Cloud Tag or Embedded Filename IDs ([tt2113735], [tmdb-245188])
   const unmatched: TorBoxTorrent[] = [];
   for (const t of readyItems) {
-    const candidates = getCandidateReleaseStrings(t);
+    const candidates = getCandidateReleaseEntries(t);
     const hasCloudTag =
       (reqIds.imdbId && hasTag(t, reqIds.imdbId)) ||
       (reqIds.tmdbId && (hasTag(t, `tmdb:${reqIds.tmdbId}`) || hasTag(t, `tmdb-${reqIds.tmdbId}`)));
 
+    let matchedIdFile: TorBoxFile | undefined;
     let hasEmbeddedId = false;
-    for (const c of candidates) {
-      const ids = extractExternalIds(c);
+    for (const entry of candidates) {
+      const ids = extractExternalIds(entry.raw);
       if (
         (reqIds.imdbId && ids.imdbId === reqIds.imdbId) ||
         (reqIds.tmdbId && ids.tmdbId === reqIds.tmdbId)
       ) {
         hasEmbeddedId = true;
+        matchedIdFile = entry.file;
         break;
       }
     }
@@ -272,7 +276,7 @@ async function matchTorBoxLibrary(
           recordMatch(t, "verified-id");
         }
       } else {
-        recordMatch(t, "verified-id");
+        recordMatch(t, "verified-id", matchedIdFile);
       }
     } else {
       unmatched.push(t);
@@ -292,26 +296,26 @@ async function matchTorBoxLibrary(
   // Also check cross-mapped IMDb/TMDB IDs discovered during metadata resolution
   const stillUnmatched: TorBoxTorrent[] = [];
   for (const t of unmatched) {
-    const candidates = getCandidateReleaseStrings(t);
+    const candidates = getCandidateReleaseEntries(t);
     const crossTag =
       (targetMeta.imdbId && hasTag(t, targetMeta.imdbId)) ||
       (targetMeta.tmdbId &&
         (hasTag(t, `tmdb:${targetMeta.tmdbId}`) || hasTag(t, `tmdb-${targetMeta.tmdbId}`)));
-    const crossFileId = candidates.some((c) => {
-      const ids = extractExternalIds(c);
+    const crossEntry = candidates.find((entry) => {
+      const ids = extractExternalIds(entry.raw);
       return (
         (targetMeta.imdbId && ids.imdbId === targetMeta.imdbId) ||
         (targetMeta.tmdbId && ids.tmdbId === targetMeta.tmdbId)
       );
     });
 
-    if (crossTag || crossFileId) {
+    if (crossTag || crossEntry) {
       if (type === "series" && reqIds.season !== undefined && reqIds.episode !== undefined) {
         if (matchTorboxFileForEpisode(t, reqIds.season, reqIds.episode)) {
           recordMatch(t, "verified-id");
         }
       } else {
-        recordMatch(t, "verified-id");
+        recordMatch(t, "verified-id", crossEntry?.file);
       }
     } else {
       stillUnmatched.push(t);
@@ -325,11 +329,12 @@ async function matchTorBoxLibrary(
   const runCandidateMatch = (items: TorBoxTorrent[], candidateTitles: string[]): TorBoxTorrent[] => {
     const remaining: TorBoxTorrent[] = [];
     for (const t of items) {
-      const candidates = getCandidateReleaseStrings(t);
+      const candidates = getCandidateReleaseEntries(t);
       let matchedTier: MatchTier | null = null;
+      let matchedCandidateFile: TorBoxFile | undefined;
 
-      for (const rawName of candidates) {
-        const parsed = parseRelease(rawName);
+      for (const entry of candidates) {
+        const parsed = parseRelease(entry.raw);
         if (!parsed.cleanTitle) continue;
 
         // Guard: Never match an explicit episode file as a standalone movie
@@ -346,6 +351,7 @@ async function matchTorBoxLibrary(
               continue;
             }
             matchedTier = "high";
+            matchedCandidateFile = entry.file;
             break;
           }
           // Yearless filename: only accept exact normalized equality (>=5 chars) to prevent bad renames
@@ -355,6 +361,7 @@ async function matchTorBoxLibrary(
             candidateTitles.some((ref) => normalizeTitle(ref) === normParsed);
           if (exactHit) {
             matchedTier = "yearless-exact";
+            matchedCandidateFile = entry.file;
             break;
           }
         } else if (reqIds.season !== undefined && reqIds.episode !== undefined) {
@@ -366,7 +373,7 @@ async function matchTorBoxLibrary(
       }
 
       if (matchedTier) {
-        recordMatch(t, matchedTier);
+        recordMatch(t, matchedTier, matchedCandidateFile);
         // Only auto-tag in TorBox when confidence is high (verified year + title parity)
         if (matchedTier === "high" && targetMeta.imdbId) {
           persistImdbTag(config.torboxApiKey, t, targetMeta.imdbId);
@@ -475,9 +482,9 @@ async function handleStream(
 
   const streams: Stream[] = [];
 
-  for (const { torrent } of matched) {
+  for (const { torrent, matchedFile } of matched) {
     if (type === "movie") {
-      const file = pickMainMovieFile(torrent);
+      const file = matchedFile ?? pickMainMovieFile(torrent);
       if (!file) continue;
 
       const rawFileName = file.short_name || file.name || torrent.name;

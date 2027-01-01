@@ -81,19 +81,25 @@ export function isItemReady(item: TorBoxTorrent): boolean {
   return true;
 }
 
+export interface CandidateReleaseEntry {
+  raw: string;
+  file?: TorBoxFile;
+}
+
 /**
  * Collects all non-junk release name candidates from both the parent TorBox job name
- * and internal video filenames/short_names (essential for PixelDrain / DDL WebDLs).
+ * and internal video filenames/short_names along with their backing file reference
+ * (essential for Gofile / PixelDrain WebDL folders whose outer name is a random ID).
  */
-export function getCandidateReleaseStrings(item: TorBoxTorrent): string[] {
+export function getCandidateReleaseEntries(item: TorBoxTorrent): CandidateReleaseEntry[] {
   const seen = new Set<string>();
-  const out: string[] = [];
+  const out: CandidateReleaseEntry[] = [];
 
-  const push = (val?: string) => {
+  const push = (val?: string, file?: TorBoxFile) => {
     const clean = val?.trim();
     if (!clean || seen.has(clean)) return;
     seen.add(clean);
-    out.push(clean);
+    out.push({ raw: clean, file });
   };
 
   push(item.name);
@@ -104,15 +110,19 @@ export function getCandidateReleaseStrings(item: TorBoxTorrent): string[] {
     .sort((a, b) => (b.size || 0) - (a.size || 0));
 
   for (const f of sorted) {
-    push(f.short_name);
-    push(f.name);
+    push(f.short_name, f);
+    push(f.name, f);
   }
   for (const f of files) {
-    push(f.short_name);
-    push(f.name);
+    push(f.short_name, f);
+    push(f.name, f);
   }
 
   return out;
+}
+
+export function getCandidateReleaseStrings(item: TorBoxTorrent): string[] {
+  return getCandidateReleaseEntries(item).map((entry) => entry.raw);
 }
 
 /**
