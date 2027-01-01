@@ -480,9 +480,25 @@ async function handleStream(
     return { streams: [], cacheMaxAge: 15 };
   }
 
-  const streams: Stream[] = [];
+  const tierWeight: Record<MatchTier, number> = {
+    "verified-id": 3,
+    high: 2,
+    "yearless-exact": 1,
+  };
+  const resolutionWeight = (res?: string): number => {
+    switch (res) {
+      case "4K": return 5;
+      case "1440p": return 4;
+      case "1080p": return 3;
+      case "720p": return 2;
+      case "480p": return 1;
+      default: return 0;
+    }
+  };
 
-  for (const { torrent, matchedFile } of matched) {
+  const unsortedStreams: Array<{ stream: Stream; score: number; size: number }> = [];
+
+  for (const { torrent, tier, matchedFile } of matched) {
     if (type === "movie") {
       const file = matchedFile ?? pickMainMovieFile(torrent);
       if (!file) continue;
@@ -519,15 +535,19 @@ async function handleStream(
         /\.(mp4|webm)$/i.test(cleanFileName) &&
         !/\b(hevc|x265|dts|truehd|atmos)\b/i.test(cleanFileName);
 
-      streams.push({
-        name: streamName,
-        title: streamDescription,
-        url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
-        behaviorHints: {
-          notWebReady: !isWebReady,
-          filename: cleanFileName,
-          group: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}`,
-        } as any,
+      unsortedStreams.push({
+        score: tierWeight[tier] * 10 + resolutionWeight(resolution),
+        size: file.size || 0,
+        stream: {
+          name: streamName,
+          title: streamDescription,
+          url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
+          behaviorHints: {
+            notWebReady: !isWebReady,
+            filename: cleanFileName,
+            group: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}`,
+          } as any,
+        },
       });
     } else if (type === "series" && reqIds.season !== undefined && reqIds.episode !== undefined) {
       const file = matchTorboxFileForEpisode(torrent, reqIds.season, reqIds.episode);
@@ -569,22 +589,28 @@ async function handleStream(
 
       const bingieTag = `torbox-${torrent.mediaType || "torrent"}-${torrent.id}-s${sNum}`;
 
-      streams.push({
-        name: streamName,
-        title: streamDescription,
-        url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
-        behaviorHints: {
-          notWebReady: !isWebReady,
-          filename: cleanFileName,
-          bingieGroup: bingieTag,
-          group: bingieTag,
-        } as any,
+      unsortedStreams.push({
+        score: tierWeight[tier] * 10 + resolutionWeight(resolution),
+        size: file.size || 0,
+        stream: {
+          name: streamName,
+          title: streamDescription,
+          url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
+          behaviorHints: {
+            notWebReady: !isWebReady,
+            filename: cleanFileName,
+            bingieGroup: bingieTag,
+            group: bingieTag,
+          } as any,
+        },
       });
     }
   }
 
+  unsortedStreams.sort((a, b) => b.score - a.score || b.size - a.size);
+
   return {
-    streams,
+    streams: unsortedStreams.map((item) => item.stream),
     cacheMaxAge: 20,
   };
 }

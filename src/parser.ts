@@ -68,7 +68,15 @@ export interface FormatStreamDescriptionOptions {
  */
 export function extractCleanFileName(rawName: string): string {
   if (!rawName) return "";
-  const normalized = rawName.replace(/\\/g, "/").trim();
+  let decoded = rawName;
+  if (/%[0-9a-f]{2}/i.test(decoded)) {
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      decoded = rawName;
+    }
+  }
+  const normalized = decoded.replace(/\\/g, "/").trim();
   const segments = normalized.split("/").map((s) => s.trim()).filter(Boolean);
   if (segments.length === 0) return normalized;
   if (segments.length === 1) return segments[0];
@@ -198,7 +206,16 @@ export function isSampleOrJunk(filename: string, sizeBytes?: number): boolean {
     lower.endsWith(".nfo") ||
     lower.endsWith(".txt") ||
     lower.endsWith(".srt") ||
-    lower.endsWith(".sub")
+    lower.endsWith(".sub") ||
+    lower.endsWith(".ass") ||
+    lower.endsWith(".vtt") ||
+    lower.endsWith(".idx") ||
+    lower.endsWith(".jpg") ||
+    lower.endsWith(".jpeg") ||
+    lower.endsWith(".png") ||
+    lower.endsWith(".webp") ||
+    lower.endsWith(".url") ||
+    lower.endsWith(".lnk")
   ) {
     return true;
   }
@@ -229,6 +246,10 @@ export function normalizeTitle(title: string): string {
     .replace(/\bv\b/gi, "5")
     .replace(/\bix\b/gi, "9")
     .replace(/\bx\b/gi, "10")
+    .replace(/\bpart\s*(?:one|1)\b/gi, "1")
+    .replace(/\bpart\s*(?:two|2)\b/gi, "2")
+    .replace(/\bpart\s*(?:three|3)\b/gi, "3")
+    .replace(/\bpart\s*(?:four|4)\b/gi, "4")
     .replace(/\bpart\s*(\d+)\b/gi, "$1")
     .replace(/\bchapter\s*(\d+)\b/gi, "$1")
     .replace(/[^a-z0-9\s]/g, " ")
@@ -284,7 +305,7 @@ export function titlesMatch(a: string, b: string): boolean {
 function stripSitePrefixes(name: string): string {
   return name
     .replace(/^(?:www\.[a-z0-9-]+\.[a-z]{2,6}|[a-z0-9-]+movies?\.(?:com|in|net|org|xyz|info|cc|io))\s*[-_|:]+\s*/i, "")
-    .replace(/^(?:\[(?:mtv\s*cinemas?|skypop(?:\s*movies?)?|skymovies\s*hd|mlwbd|bollyflix|hdhub4u|vegamovies|filmyzilla|desiremovies)[^\]]*\]\s*[-_:. ]*)/i, "")
+    .replace(/^\[(?!(?:tt\d+|tmdb[-_:\s]+\d+|tvdb[-_:\s]+\d+|(?:19|20)\d{2}|2160p|1440p|1080p|720p|480p|4k)\b)[^\]]{2,48}\]\s*[-_:. ]*/i, "")
     .replace(/^(?:mtv\s*cinemas?|skypop(?:\s*movies?)?|skymovies\s*hd|mlwbd|bollyflix|hdhub4u|vegamovies)\s*[-_|:]+\s*/i, "")
     .trim();
 }
@@ -305,29 +326,68 @@ export function parseRelease(rawName: string): ParsedRelease {
 
   let norm = cleanName
     .normalize("NFKC")
-    .replace(/\[[^\]]*\]/g, " ")
+    .replace(/\[(?:tt\d+|tmdb[-_:\s]+\d+|tvdb[-_:\s]+\d+)[^\]]*\]/gi, " ")
+    .replace(/\[([^\]]+)\]/g, " $1 ")
     .replace(/\.(mkv|mp4|avi|mov|webm|m4v|ts|flv|wmv)$/i, "")
     .replace(/[_\uFF5C|]/g, " ");
 
-  // Match Season and Episode: e.g. S01E03, S1E3, S01E01-E03, 1x03
+  // Match Season and Episode: e.g. S01E03, S01.E03, S1E3, S01E01-E03, 1x03
   const seMatch =
-    norm.match(/s(\d{1,2})e(\d{1,3})(?:[-_~eE]+(\d{1,3}))?/i) ||
-    norm.match(/(\d{1,2})x(\d{1,3})(?:[-_~xX]+(\d{1,3}))?/i);
+    norm.match(/\bs(\d{1,2})[._\s-]*e(\d{1,3})(?:[-_~eE]+(\d{1,3}))?/i) ||
+    norm.match(/\b(\d{1,2})x(\d{1,3})(?:[-_~xX]+(\d{1,3}))?/i);
 
   let season = seMatch ? parseInt(seMatch[1], 10) : undefined;
   let episode = seMatch ? parseInt(seMatch[2], 10) : undefined;
   let episodeEnd = seMatch && seMatch[3] ? parseInt(seMatch[3], 10) : undefined;
 
-  // Check Season Pack if not an individual episode
-  const sPackMatch = !seMatch ? norm.match(/(?:season|s)\s*(\d{1,2})\b/i) : null;
+  // Check Season Pack if not an individual episode (guards against "Ocean's 11" false positives)
+  const sPackMatch = !seMatch
+    ? norm.match(/(?<![\u2019'])(?:\bseason[._\s-]*(\d{1,2})|\bs0([1-9])|\bs(\d{1,2})(?=[._\s-]*(?:complete|pack|batch|dvd|bd|bluray|web|2160|1440|1080|720|x264|x265|hevc|av1)))\b/i)
+    : null;
   const isSeasonPack = !!sPackMatch && !episode;
   if (isSeasonPack && sPackMatch) {
-    season = parseInt(sPackMatch[1], 10);
+    season = parseInt(sPackMatch[1] || sPackMatch[2] || sPackMatch[3], 10);
   }
 
-  // Match Year (earliest valid 19xx/20xx token, ignoring resolution tokens like 2160p)
-  const yearMatch = norm.match(/\b(19\d{2}|20\d{2})\b(?!p\b)/i);
-  const year = yearMatch ? parseInt(yearMatch[1], 10) : undefined;
+  // Fallback episode delimiter for anime/DDL files (e.g. "Show - 05 [1080p]", "Show.Ep05.1080p")
+  // Never steals movie sequels like "Mission: Impossible - 2 (2000)"
+  const hasLikelyReleaseYear = /(?:^|[\s.(])(19\d{2}|20\d{2})(?:[\s.)]|$)/.test(cleanName);
+  const looseEpMatch =
+    !seMatch && !sPackMatch && !hasLikelyReleaseYear
+      ? norm.match(/(?:\s[-–—]\s*(0\d|\d{2,3})(?=\s|\(|$)|\b(?:ep|episode)[._\s-]*0?(\d{1,3})\b)/i)
+      : null;
+  if (looseEpMatch && !episode) {
+    episode = parseInt(looseEpMatch[1] || looseEpMatch[2], 10);
+    if (!season) season = 1;
+  }
+
+  // Match Release Year while protecting numeric movie titles like "1917 (2019)" or "Blade Runner 2049 (2017)"
+  const maxValidYear = new Date().getUTCFullYear() + 2;
+  const yearMatches = [...norm.matchAll(/\b(19\d{2}|20\d{2})\b(?!p\b)/gi)]
+    .map((m) => ({
+      token: m[1],
+      val: parseInt(m[1], 10),
+      index: m.index ?? -1,
+    }))
+    .filter((m) => m.index >= 0 && m.val >= 1920 && m.val <= maxValidYear);
+
+  let selectedYear: { token: string; val: number; index: number } | undefined;
+  const nonLeadingYears = yearMatches.filter((m) => m.index > 0);
+  if (nonLeadingYears.length > 0) {
+    // Prefer a year token wrapped in (...) or immediately followed by quality/source/codec/language tokens, else the last non-leading year
+    const tailYear = nonLeadingYears.find((m) => {
+      const charBefore = cleanName.charAt(m.index - 1);
+      const after = norm.slice(m.index + m.token.length);
+      return (
+        charBefore === "(" ||
+        /^\s*[)\]]?\s*(?:[._-]|\b)(?:2160p|4k|uhd|1440p|2k|qhd|1080p|720p|480p|remux|bluray|bdrip|brrip|web|hdrip|hdtv|dvdrip|x265|x264|hevc|av1|hindi|bengali|bangla|english|dual|multi|esub)/i.test(
+          after,
+        )
+      );
+    });
+    selectedYear = tailYear ?? nonLeadingYears[nonLeadingYears.length - 1];
+  }
+  const year = selectedYear?.val;
 
   // Match Resolution (including 1440p / 2K / QHD)
   const resMatch = norm.match(/\b(2160p|4k|uhd|1440p|2k|qhd|1080p|1080i|720p|480p|576p)\b/i);
@@ -405,11 +465,12 @@ export function parseRelease(rawName: string): ParsedRelease {
     /\b(?:full\s+movie|bangla\s+movie|bengali\s+movie|hindi\s+movie|new\s+bangla|dual\s+audio|bengali|bangla)\b/i,
   );
 
-  // Title: everything before the earliest delimiter (year, season, resolution, source, codec, or promo phrase)
+  // Title: everything before the earliest delimiter (year, season, episode, resolution, source, codec, or promo phrase)
   const cutTokens = [
-    yearMatch ? yearMatch[0] : null,
+    selectedYear ? selectedYear.token : null,
     seMatch ? seMatch[0] : null,
     sPackMatch ? sPackMatch[0] : null,
+    looseEpMatch ? looseEpMatch[0] : null,
     resMatch ? resMatch[0] : null,
     sourceMatch ? sourceMatch[0] : null,
     codecMatch ? codecMatch[0] : null,
@@ -417,6 +478,9 @@ export function parseRelease(rawName: string): ParsedRelease {
   ].filter(Boolean) as string[];
 
   let firstCutIndex = norm.length;
+  if (selectedYear && selectedYear.index < firstCutIndex) {
+    firstCutIndex = selectedYear.index;
+  }
   for (const t of cutTokens) {
     const idx = norm.indexOf(t);
     if (idx !== -1 && idx < firstCutIndex) {
@@ -567,6 +631,23 @@ export function matchEpisodeInFile(
       ...baseName.matchAll(/(?:^|[._ -]|ep|episode)0?(\d{1,3})(?=[._ -]|\.[a-z0-9]+$)/gi),
     ];
     for (const m of epMatches) {
+      if (parseInt(m[1], 10) === targetEpisode) {
+        return true;
+      }
+    }
+  }
+
+  // 4. Season-1 episode fallback (e.g. "Show.E05.1080p.mkv", "Show - 05 [1080p].mkv", "Ep 05")
+  const hasExplicitOtherSeason = /\b(?:s|season)[._\s-]*0?([2-9]|\d{2})\b/i.test(norm);
+  if (targetSeason === 1 && !hasExplicitOtherSeason) {
+    const baseName = (norm.split("/").pop() || norm)
+      .replace(/\[[^\]]*\]/g, " ")
+      .replace(/\b(2160p|1440p|1080p|720p|480p|576p|x264|x265|h\.?264|h\.?265|10bit|5\.1|7\.1|2\.0)\b/gi, " ");
+    const eOnlyMatches = [
+      ...baseName.matchAll(/(?:^|[._\s-])(?:ep?|episode)[._\s-]*0?(\d{1,3})(?=[._\s-]|\.[a-z0-9]+$)/gi),
+      ...baseName.matchAll(/\s[-–—]\s*0?(\d{1,3})(?=\s|\(|\[|[._-]|\.[a-z0-9]+$)/g),
+    ];
+    for (const m of eOnlyMatches) {
       if (parseInt(m[1], 10) === targetEpisode) {
         return true;
       }

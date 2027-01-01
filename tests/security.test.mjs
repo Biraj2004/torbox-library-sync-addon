@@ -384,3 +384,137 @@ test("Gofile folder ID outer jobs resolve exact inner video file even inside mul
     }
   });
 });
+
+test("Comprehensive cross-storage matrix (numeric titles, URL-encoded DDL, Usenet, series packs, anime eps, legacy tokens without reinstall)", async () => {
+  const realFetch = globalThis.fetch;
+
+  // Numeric-year movie titles must preserve title year while extracting release year
+  const p1917 = parseRelease("1917.2019.1080p.BluRay.x264-GROUP.mkv");
+  assert.equal(p1917.cleanTitle, "1917");
+  assert.equal(p1917.year, 2019);
+
+  const p2049 = parseRelease("Blade.Runner.2049.2017.2160p.UHD.BluRay.x265-GROUP.mkv");
+  assert.equal(p2049.cleanTitle, "Blade Runner 2049");
+  assert.equal(p2049.year, 2017);
+  assert.equal(p2049.resolution, "4K");
+
+  // Apostrophe-s + number must not false-trigger Season Pack (Ocean's 11 != Season 11), and hyphen sequel stays movie
+  const pOceans = parseRelease("Ocean's.11.2001.1080p.BluRay.mkv");
+  assert.equal(pOceans.isSeasonPack, false);
+  assert.equal(pOceans.cleanTitle, "Ocean's 11");
+  assert.equal(pOceans.year, 2001);
+
+  const pSequel = parseRelease("Rocky - 2 (1979) 1080p.mkv");
+  assert.equal(pSequel.episode, undefined);
+  assert.equal(pSequel.cleanTitle, "Rocky 2");
+  assert.equal(pSequel.year, 1979);
+
+  // Part Two <-> Part 2 parity
+  assert.equal(titlesMatch("Dune: Part Two", "Dune Part 2"), true);
+  assert.equal(titlesMatch("Dune: Part Two", "Dune Part 3"), false);
+
+  // URL-encoded DDL paths clean properly
+  const { extractCleanFileName, matchEpisodeInFile } = require("../dist/src/parser.js");
+  assert.equal(
+    extractCleanFileName("homZIWvX/Dune%20Part%20Two%20(2024)%201080p.mkv"),
+    "Dune Part Two (2024) 1080p.mkv",
+  );
+
+  // Series episode patterns: SxxExx spans, 1xNN, Season dir, and anime "- 05 [1080p]"
+  assert.equal(matchEpisodeInFile("Show.S01E01-E02.1080p.mkv", 1, 2), true);
+  assert.equal(matchEpisodeInFile("Season 2/04.mkv", 2, 4), true);
+  assert.equal(matchEpisodeInFile("Season 2/04.mkv", 1, 4), false);
+  assert.equal(matchEpisodeInFile("[SubGroup] Solo Leveling - 05 [1080p].mkv", 1, 5), true);
+  assert.equal(matchEpisodeInFile("[SubGroup] Solo Leveling - 05 [1080p].mkv", 2, 5), false);
+
+  // Legacy enc2_ token still works with ZERO reinstall across Torrent + WebDL + Usenet + sorting (4K before 720p)
+  const legacyToken = makeLegacyV2Token({ torboxApiKey: "tb-legacy-reinstall-free-key" });
+
+  await withServer(async (baseUrl) => {
+    globalThis.fetch = async (input, init) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (urlStr.startsWith(baseUrl)) return realFetch(input, init);
+
+      if (urlStr.includes("/meta/movie/tt8579674.json")) {
+        return Response.json({
+          meta: { id: "tt8579674", name: "1917", year: "2019", releaseInfo: "2019" },
+        });
+      }
+      if (urlStr.includes("/meta/series/tt21209876.json")) {
+        return Response.json({
+          meta: { id: "tt21209876", name: "Solo Leveling", year: "2024", releaseInfo: "2024-" },
+        });
+      }
+      if (urlStr.includes("/torrents/mylist")) {
+        return Response.json({
+          success: true,
+          data: [
+            {
+              id: 701,
+              name: "1917.2019.720p.WEB-DL.mkv",
+              size: 1_100_000_000,
+              files: [{ id: 0, name: "1917.2019.720p.WEB-DL.mkv", size: 1_100_000_000 }],
+            },
+            {
+              id: 702,
+              name: "Solo.Leveling.Season.1.Batch",
+              size: 8_000_000_000,
+              files: [{ id: 4, name: "[SubsPlease] Solo Leveling - 05 [1080p].mkv", size: 1_400_000_000 }],
+            },
+          ],
+        });
+      }
+      if (urlStr.includes("/webdl/mylist")) {
+        return Response.json({
+          success: true,
+          data: [
+            {
+              id: 703,
+              name: "opaqueFolderXYZ",
+              size: 4_500_000_000,
+              files: [{ id: 0, name: "1917%20(2019)%202160p%20BluRay%20x265.mkv", size: 4_500_000_000 }],
+            },
+          ],
+        });
+      }
+      if (urlStr.includes("/usenet/mylist")) {
+        return Response.json({
+          success: true,
+          data: [
+            {
+              id: 704,
+              name: "random_nzb_hash_9911",
+              size: 2_200_000_000,
+              files: [{ id: 0, name: "1917.2019.1080p.BluRay.x264.mkv", size: 2_200_000_000 }],
+            },
+          ],
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    try {
+      // Legacy manifest route works unchanged
+      const manRes = await realFetch(`${baseUrl}/${legacyToken}/manifest.json`);
+      assert.equal(manRes.status, 200);
+
+      // All 3 namespaces (WebDL 4K, Usenet 1080p, Torrent 720p) resolve and sort highest-res first
+      const movieRes = await realFetch(`${baseUrl}/${legacyToken}/stream/movie/tt8579674.json`);
+      assert.equal(movieRes.status, 200);
+      const movieData = await movieRes.json();
+      assert.equal(movieData.streams.length, 3);
+      assert.equal(movieData.streams[0].name, "TorBox WebDL [4K]");
+      assert.equal(movieData.streams[1].name, "TorBox Usenet [1080p]");
+      assert.equal(movieData.streams[2].name, "TorBox [720p]");
+
+      // Anime Season-1 episode without "S01E05" resolves via "- 05"
+      const epRes = await realFetch(`${baseUrl}/${legacyToken}/stream/series/tt21209876:1:5.json`);
+      assert.equal(epRes.status, 200);
+      const epData = await epRes.json();
+      assert.equal(epData.streams.length, 1);
+      assert.ok(epData.streams[0].url.includes("/play/torrent/702/4"));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
