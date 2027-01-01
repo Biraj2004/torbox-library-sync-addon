@@ -25,7 +25,7 @@
   <rect x="346" y="102" width="286" height="98" rx="10" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
   <text x="489" y="128" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Multi-Signal Match Engine</text>
   <text x="489" y="149" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#cbd5e1">1. Cloud Tags + Embedded [tt]/[tmdb] IDs</text>
-  <text x="489" y="167" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#cbd5e1">2. Files[] + Job Name (Sequel &amp; Year Guard)</text>
+  <text x="489" y="167" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#cbd5e1">2. Files[] + Folders (&gt;=720p &amp; AIO Sort)</text>
   <text x="489" y="185" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#93c5fd">3. Cinemeta + IMDb + Wikidata + MDBList</text>
 
   <line x1="632" y1="151" x2="682" y2="151" stroke="#3b82f6" stroke-width="1.8" marker-end="url(#tb-arr)"/>
@@ -42,7 +42,7 @@
   <rect x="44" y="250" width="872" height="106" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
   <text x="68" y="278" font-family="'Segoe UI', system-ui, sans-serif" font-size="14" font-weight="700" fill="#f8fafc">Playback Security &amp; Cache Freshness Flow (/play -&gt; 302 Signed CDN Link)</text>
   <text x="68" y="302" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#cbd5e1">• Resolves short-lived CDN URL server-side (redirect=false, Bearer header); external players never see your API key.</text>
-  <text x="68" y="323" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#cbd5e1">• Auto bypass_cache=true retry (30s cooldown) surfaces new PixelDrain / WebDL files immediately; legacy enc2_/enc_ compatible.</text>
+  <text x="68" y="323" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#cbd5e1">• Auto bypass_cache=true retry surfaces Gofile / PixelDrain WebDLs immediately; legacy enc2_/enc_ stay compatible.</text>
   <text x="68" y="344" font-family="'Segoe UI', system-ui, sans-serif" font-size="12" fill="#93c5fd">• Same-origin guard + sliding-window rate limits protect /api/*; private no-store headers on all manifests, streams &amp; redirects.</text>
 
   <!-- Ecosystem Bar -->

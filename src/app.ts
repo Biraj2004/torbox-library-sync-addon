@@ -743,6 +743,7 @@ async function handleStream(
 }
 
 const app = express();
+app.disable("x-powered-by");
 
 // Normalize Vercel serverless rewritten paths
 app.use((req, _res, next) => {
@@ -766,8 +767,12 @@ app.use(express.json({ limit: "16kb" }));
 
 // Apply security and anti-caching headers before static or API routes.
 app.use((req, res, next) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Headers", "*");
+  const isSensitiveApi =
+    req.path.startsWith("/api/test-key") || req.path.startsWith("/api/encrypt-config");
+  if (!isSensitiveApi) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", "*");
+  }
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
@@ -1061,8 +1066,8 @@ app.use((req: Request, res: Response) => {
 });
 
 // Global 500 error handler
-app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
-  console.error("Unhandled server error:", err);
+app.use((_err: unknown, req: Request, res: Response, _next: NextFunction) => {
+  console.error("Unhandled server error");
   if (prefersJsonResponse(req)) {
     res.status(500).json({ error: "Internal Server Error" });
     return;

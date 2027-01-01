@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import net from "net";
 import { isSampleOrJunk, isVideoFile, matchEpisodeInFile } from "./parser";
 
 const API_BASE = "https://api.torbox.app/v1/api";
@@ -424,7 +425,20 @@ export async function requestDirectDownloadUrl(
     const json = (await res.json()) as { success?: boolean; data?: string };
     if (!json.success || typeof json.data !== "string") return null;
     const parsed = new URL(json.data);
-    if (parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.port ||
+      parsed.username ||
+      parsed.password ||
+      !host ||
+      host === "localhost" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      net.isIP(host.replace(/^\[|\]$/g, "")) !== 0
+    ) {
+      return null;
+    }
     return parsed.href;
   } catch {
     return null;

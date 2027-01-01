@@ -97,6 +97,7 @@ test("/configure HTML never leaks .env secret keys or hardcoded salts", async ()
   await withServer(async (baseUrl) => {
     const res = await fetch(`${baseUrl}/configure`);
     assert.equal(res.status, 200);
+    assert.equal(res.headers.get("x-powered-by"), null, "X-Powered-By header should be disabled");
     assert.equal(res.headers.get("x-content-type-options"), "nosniff");
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     assert.equal(res.headers.get("referrer-policy"), "no-referrer");
