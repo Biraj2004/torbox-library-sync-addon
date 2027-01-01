@@ -20,6 +20,7 @@ import {
 } from "./torbox";
 import {
   parseRelease,
+  ParsedRelease,
   titlesMatch,
   normalizeTitle,
   extractExternalIds,
@@ -440,6 +441,212 @@ function buildPlayProxyUrl(
   return `${cleanOrigin}${prefix}/play/${mediaType}/${itemId}/${fileId}`;
 }
 
+interface StreamSortRank {
+  watchable: number;
+  cached: number;
+  seadex: number;
+  resolution: number;
+  quality: number;
+  size: number;
+  expressionScore: number;
+  visualTag: number;
+  bitrateEstimate: number;
+  audioTag: number;
+  language: number;
+}
+
+const MATCH_TIER_SCORE: Record<MatchTier, number> = {
+  "verified-id": 30,
+  high: 20,
+  "yearless-exact": 10,
+};
+
+function rankResolution(res?: string): number {
+  switch (res) {
+    case "4K": return 5;
+    case "1440p": return 4;
+    case "1080p": return 3;
+    case "720p": return 2;
+    case "480p": return 1;
+    default: return 0;
+  }
+}
+
+function rankQuality(source?: string): number {
+  switch (source) {
+    case "REMUX": return 7;
+    case "BluRay": return 6;
+    case "WEB-DL": return 5;
+    case "WEBRip": return 4;
+    case "HDRip": return 3;
+    case "HDTV":
+    case "DVDRip": return 2;
+    case "CAM": return 0;
+    default: return 1;
+  }
+}
+
+function rankVisualTag(parsed: ParsedRelease): number {
+  const hdr = new Set(parsed.hdrFormats ?? []);
+  let score = 0;
+  if (hdr.has("DV")) score += 40;
+  if (hdr.has("HDR10+")) score += 30;
+  else if (hdr.has("HDR10")) score += 20;
+  else if (hdr.has("HDR")) score += 15;
+  if (hdr.has("HLG")) score += 10;
+  return score;
+}
+
+function rankAudioTag(parsed: ParsedRelease): number {
+  const audio = new Set(parsed.audioFormats ?? []);
+  let score = 0;
+  if (audio.has("Dolby Atmos")) score += 40;
+  if (audio.has("TrueHD")) score += 35;
+  if (audio.has("DTS-HD MA")) score += 30;
+  if (audio.has("DTS-HD")) score += 26;
+  if (audio.has("DDP")) score += 20;
+  if (audio.has("DTS")) score += 18;
+  if (audio.has("FLAC")) score += 16;
+  if (audio.has("AC3")) score += 12;
+  if (audio.has("Opus") || audio.has("AAC")) score += 8;
+
+  const ch = parsed.channels?.[0];
+  if (ch === "7.1") score += 6;
+  else if (ch === "5.1") score += 4;
+  else if (ch === "2.0") score += 1;
+  return score;
+}
+
+function computeStreamSortRank(
+  cleanFileName: string,
+  parsed: ParsedRelease,
+  resolution: string,
+  tier: MatchTier,
+  fileSize: number,
+  tags?: string[],
+): StreamSortRank {
+  const isSeadex =
+    /\bseadex\b/i.test(cleanFileName) ||
+    (tags ?? []).some((t) => /\bseadex\b/i.test(t))
+      ? 1
+      : 0;
+  const codecScore =
+    parsed.codec === "x265" || parsed.codec === "AV1" ? 3 : parsed.codec === "x264" ? 2 : 0;
+  const bitScore = parsed.bitDepth === 10 || parsed.bitDepth === 12 ? 2 : 0;
+  const langScore =
+    (parsed.languages?.length ?? 0) +
+    (parsed.languages?.some((l) => l === "Multi Audio" || l === "Dual Audio") ? 1 : 0);
+
+  return {
+    watchable: parsed.source === "CAM" ? 0 : 1,
+    cached: 1,
+    seadex: isSeadex,
+    resolution: rankResolution(resolution),
+    quality: rankQuality(parsed.source),
+    size: fileSize || 0,
+    expressionScore: MATCH_TIER_SCORE[tier] + codecScore + bitScore,
+    visualTag: rankVisualTag(parsed),
+    bitrateEstimate: fileSize || 0,
+    audioTag: rankAudioTag(parsed),
+    language: langScore,
+  };
+}
+
+function compareStreamRanks(a: StreamSortRank, b: StreamSortRank): number {
+  return (
+    b.watchable - a.watchable ||
+    b.cached - a.cached ||
+    b.seadex - a.seadex ||
+    b.resolution - a.resolution ||
+    b.quality - a.quality ||
+    b.size - a.size ||
+    b.expressionScore - a.expressionScore ||
+    b.visualTag - a.visualTag ||
+    b.bitrateEstimate - a.bitrateEstimate ||
+    b.audioTag - a.audioTag ||
+    b.language - a.language
+  );
+}
+
+function buildSortedStreamEntry(opts: {
+  torrent: TorBoxTorrent;
+  file: TorBoxFile;
+  rawFileName: string;
+  tier: MatchTier;
+  baseOrigin: string;
+  configSegment?: string;
+  bingieTag: string;
+}): { stream: Stream; rank: StreamSortRank } {
+  const { torrent, file, rawFileName, tier, baseOrigin, configSegment, bingieTag } = opts;
+  const cleanFileName = extractCleanFileName(rawFileName);
+  const parsed = parseRelease(cleanFileName);
+  const parentParsed = parseRelease(torrent.name);
+  const resolution = parsed.resolution || parentParsed.resolution || "1080p";
+
+  const typeBadge =
+    torrent.mediaType === "webdl" ? "WebDL" : torrent.mediaType === "usenet" ? "Usenet" : "";
+  const streamName = typeBadge
+    ? `TorBox ${typeBadge} [${resolution}] • ⚡⚡ Cached`
+    : `TorBox [${resolution}] • ⚡⚡ Cached`;
+
+  const sourceLabel =
+    torrent.mediaType === "webdl"
+      ? "TorBox WebDL"
+      : torrent.mediaType === "usenet"
+        ? "TorBox Usenet"
+        : "TorBox Torrent";
+
+  const effectiveParsed: ParsedRelease = {
+    ...parentParsed,
+    ...parsed,
+    source: parsed.source || parentParsed.source,
+    codec: parsed.codec || parentParsed.codec,
+    bitDepth: parsed.bitDepth ?? parentParsed.bitDepth,
+    hdrFormats: (parsed.hdrFormats?.length ? parsed.hdrFormats : parentParsed.hdrFormats) ?? [],
+    audioFormats:
+      (parsed.audioFormats?.length ? parsed.audioFormats : parentParsed.audioFormats) ?? [],
+    channels: (parsed.channels?.length ? parsed.channels : parentParsed.channels) ?? [],
+    languages: (parsed.languages?.length ? parsed.languages : parentParsed.languages) ?? [],
+    group: parsed.group || parentParsed.group,
+  };
+
+  const streamDescription = formatStreamDescription({
+    fileName: cleanFileName,
+    parsed: effectiveParsed,
+    fileSize: file.size,
+    folderSize: torrent.size,
+    source: sourceLabel,
+  });
+
+  const isWebReady =
+    /\.(mp4|webm)$/i.test(cleanFileName) &&
+    !/\b(hevc|x265|dts|truehd|atmos)\b/i.test(cleanFileName);
+
+  const isEpisode = bingieTag.includes("-s");
+
+  return {
+    rank: computeStreamSortRank(
+      cleanFileName,
+      effectiveParsed,
+      resolution,
+      tier,
+      file.size,
+      torrent.tags,
+    ),
+    stream: {
+      name: streamName,
+      title: streamDescription,
+      url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
+      behaviorHints: {
+        notWebReady: !isWebReady,
+        filename: cleanFileName,
+        ...(isEpisode ? { bingieGroup: bingieTag } : {}),
+        group: bingieTag,
+      } as any,
+    },
+  };
+}
+
 async function handleStream(
   config: AddonConfig,
   type: string,
@@ -480,134 +687,45 @@ async function handleStream(
     return { streams: [], cacheMaxAge: 15 };
   }
 
-  const tierWeight: Record<MatchTier, number> = {
-    "verified-id": 3,
-    high: 2,
-    "yearless-exact": 1,
-  };
-  const resolutionWeight = (res?: string): number => {
-    switch (res) {
-      case "4K": return 5;
-      case "1440p": return 4;
-      case "1080p": return 3;
-      case "720p": return 2;
-      case "480p": return 1;
-      default: return 0;
-    }
-  };
-
-  const unsortedStreams: Array<{ stream: Stream; score: number; size: number }> = [];
+  const unsortedStreams: Array<{ stream: Stream; rank: StreamSortRank }> = [];
 
   for (const { torrent, tier, matchedFile } of matched) {
     if (type === "movie") {
       const file = matchedFile ?? pickMainMovieFile(torrent);
       if (!file) continue;
 
-      const rawFileName = file.short_name || file.name || torrent.name;
-      const cleanFileName = extractCleanFileName(rawFileName);
-      const parsed = parseRelease(cleanFileName);
-      const parentParsed = parseRelease(torrent.name);
-      const resolution = parsed.resolution || parentParsed.resolution || "1080p";
-
-      const typeBadge =
-        torrent.mediaType === "webdl" ? "WebDL" : torrent.mediaType === "usenet" ? "Usenet" : "";
-      const streamName = typeBadge
-        ? `TorBox ${typeBadge} [${resolution}]`
-        : `TorBox [${resolution}]`;
-
-      const sourceLabel =
-        torrent.mediaType === "webdl"
-          ? "TorBox WebDL"
-          : torrent.mediaType === "usenet"
-            ? "TorBox Usenet"
-            : "TorBox Torrent";
-
-      const effectiveParsed = parsed.source || parsed.codec ? parsed : parentParsed;
-      const streamDescription = formatStreamDescription({
-        fileName: cleanFileName,
-        parsed: effectiveParsed,
-        fileSize: file.size,
-        folderSize: torrent.size,
-        source: sourceLabel,
-      });
-
-      const isWebReady =
-        /\.(mp4|webm)$/i.test(cleanFileName) &&
-        !/\b(hevc|x265|dts|truehd|atmos)\b/i.test(cleanFileName);
-
-      unsortedStreams.push({
-        score: tierWeight[tier] * 10 + resolutionWeight(resolution),
-        size: file.size || 0,
-        stream: {
-          name: streamName,
-          title: streamDescription,
-          url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
-          behaviorHints: {
-            notWebReady: !isWebReady,
-            filename: cleanFileName,
-            group: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}`,
-          } as any,
-        },
-      });
+      unsortedStreams.push(
+        buildSortedStreamEntry({
+          torrent,
+          file,
+          rawFileName: file.short_name || file.name || torrent.name,
+          tier,
+          baseOrigin,
+          configSegment,
+          bingieTag: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}`,
+        }),
+      );
     } else if (type === "series" && reqIds.season !== undefined && reqIds.episode !== undefined) {
       const file = matchTorboxFileForEpisode(torrent, reqIds.season, reqIds.episode);
       if (!file) continue;
 
       const sNum = String(reqIds.season).padStart(2, "0");
       const eNum = String(reqIds.episode).padStart(2, "0");
-      const rawFileName = file.short_name || file.name || `${torrent.name} S${sNum}E${eNum}`;
-      const cleanFileName = extractCleanFileName(rawFileName);
-      const parsed = parseRelease(cleanFileName);
-      const parentParsed = parseRelease(torrent.name);
-      const resolution = parsed.resolution || parentParsed.resolution || "1080p";
-
-      const typeBadge =
-        torrent.mediaType === "webdl" ? "WebDL" : torrent.mediaType === "usenet" ? "Usenet" : "";
-      const streamName = typeBadge
-        ? `TorBox ${typeBadge} [${resolution}]`
-        : `TorBox [${resolution}]`;
-
-      const sourceLabel =
-        torrent.mediaType === "webdl"
-          ? "TorBox WebDL"
-          : torrent.mediaType === "usenet"
-            ? "TorBox Usenet"
-            : "TorBox Torrent";
-
-      const effectiveParsed = parsed.source || parsed.codec ? parsed : parentParsed;
-      const streamDescription = formatStreamDescription({
-        fileName: cleanFileName,
-        parsed: effectiveParsed,
-        fileSize: file.size,
-        folderSize: torrent.size,
-        source: sourceLabel,
-      });
-
-      const isWebReady =
-        /\.(mp4|webm)$/i.test(cleanFileName) &&
-        !/\b(hevc|x265|dts|truehd|atmos)\b/i.test(cleanFileName);
-
-      const bingieTag = `torbox-${torrent.mediaType || "torrent"}-${torrent.id}-s${sNum}`;
-
-      unsortedStreams.push({
-        score: tierWeight[tier] * 10 + resolutionWeight(resolution),
-        size: file.size || 0,
-        stream: {
-          name: streamName,
-          title: streamDescription,
-          url: buildPlayProxyUrl(baseOrigin, configSegment, torrent.mediaType, torrent.id, file.id),
-          behaviorHints: {
-            notWebReady: !isWebReady,
-            filename: cleanFileName,
-            bingieGroup: bingieTag,
-            group: bingieTag,
-          } as any,
-        },
-      });
+      unsortedStreams.push(
+        buildSortedStreamEntry({
+          torrent,
+          file,
+          rawFileName: file.short_name || file.name || `${torrent.name} S${sNum}E${eNum}`,
+          tier,
+          baseOrigin,
+          configSegment,
+          bingieTag: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}-s${sNum}`,
+        }),
+      );
     }
   }
 
-  unsortedStreams.sort((a, b) => b.score - a.score || b.size - a.size);
+  unsortedStreams.sort((a, b) => compareStreamRanks(a.rank, b.rank));
 
   return {
     streams: unsortedStreams.map((item) => item.stream),

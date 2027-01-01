@@ -73,9 +73,13 @@ All three categories are queried concurrently using `Promise.allSettled`, unifie
 Stream responses are formatted dynamically following modern community standards with rich release metadata:
 
 ### Title Badge (Top Line in Stremio)
-- **Web Downloads:** `TorBox WebDL [4K]`, `TorBox WebDL [1080p]`
-- **Torrents:** `TorBox [4K]`, `TorBox [1080p]`
-- **Usenet:** `TorBox Usenet [4K]`, `TorBox Usenet [1080p]`
+- **Web Downloads:** `TorBox WebDL [4K] • ⚡⚡ Cached`, `TorBox WebDL [1080p] • ⚡⚡ Cached`
+- **Torrents:** `TorBox [4K] • ⚡⚡ Cached`, `TorBox [1080p] • ⚡⚡ Cached`
+- **Usenet:** `TorBox Usenet [4K] • ⚡⚡ Cached`, `TorBox Usenet [1080p] • ⚡⚡ Cached`
+
+### Preference Sorting Order (AIO-Aligned)
+When multiple TorBox cloud matches exist for the same title, results are sorted deterministically:
+`Watchable Digital/Disc Releases > CAM/TS/PreDVD` → **Cached (`100%`)** → **SeaDex** → **Resolution** (`4K` > `1440p` > `1080p` > `720p` > `480p`) → **Quality** (`REMUX` > `BluRay` > `WEB-DL` > `WEBRip` > `HDRip` > `HDTV/DVDRip` > `CAM`) → **Size** → **Match & Codec Score** → **Visual Tag** (`DV` > `HDR10+` > `HDR10` > `HDR`) → **Bitrate Estimate** → **Audio Tag** (`Atmos` > `TrueHD` > `DTS-HD MA` > `DDP` > `DTS` > `FLAC` > `AC3` > `AAC/Opus`) → **Language** (`Multi/Dual` richness).
 
 ### Multi-Line Description Template
 ```text
@@ -89,7 +93,7 @@ Stream responses are formatted dynamically following modern community standards 
 
 ### Live Example Renderings
 ```text
-TorBox WebDL [4K]
+TorBox WebDL [4K] • ⚡⚡ Cached
 Example.Film.2024.2160p.HEVC.WEB-DL.AAC.5.1.x265-ARCHIVE.mkv
 🎥 WEB-DL 🎞️ x265
 🎧 AAC 🔊 5.1
@@ -98,7 +102,7 @@ Example.Film.2024.2160p.HEVC.WEB-DL.AAC.5.1.x265-ARCHIVE.mkv
 ```
 
 ```text
-TorBox [1080p]
+TorBox [1080p] • ⚡⚡ Cached
 Example.Series.S01E03.Pilot.1080p.WEB-DL.DDP5.1.Atmos.H.264-GROUP.mkv
 🎥 WEB-DL 🎞️ x264
 🎧 Dolby Atmos DDP 🔊 5.1

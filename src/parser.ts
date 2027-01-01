@@ -404,16 +404,20 @@ export function parseRelease(rawName: string): ParsedRelease {
   }
 
   // Match Source
-  const sourceMatch = norm.match(/\b(remux|bluray|bdrip|brrip|web[-_ .]?dl|webrip|hdrip|hdtv|dvdrip|hdcam|telesync)\b/i);
+  const sourceMatch = norm.match(
+    /\b(remux|bluray|bdrip|brrip|web[-_ .]?dl|webrip|hdrip|hdtv|dvdrip|camrip|hdcam|telesync|telecine|hdts|hdtc|predvd(?:rip)?|dvdscr|screener|cam|ts|tc)\b/i,
+  );
   let source: string | undefined;
-  if (/remux/i.test(norm)) source = "REMUX";
-  else if (/bluray|bdrip|brrip/i.test(norm)) source = "BluRay";
-  else if (/webrip/i.test(norm)) source = "WEBRip";
-  else if (/web[-_ .]?dl/i.test(norm)) source = "WEB-DL";
-  else if (/hdrip/i.test(norm)) source = "HDRip";
-  else if (/hdtv/i.test(norm)) source = "HDTV";
-  else if (/dvdrip/i.test(norm)) source = "DVDRip";
-  else if (/cam|telesync|hdcam/i.test(norm)) source = "CAM";
+  if (/\bremux\b/i.test(norm)) source = "REMUX";
+  else if (/\b(?:bluray|bdrip|brrip)\b/i.test(norm)) source = "BluRay";
+  else if (/\bwebrip\b/i.test(norm)) source = "WEBRip";
+  else if (/\bweb[-_ .]?dl\b/i.test(norm)) source = "WEB-DL";
+  else if (/\bhdrip\b/i.test(norm)) source = "HDRip";
+  else if (/\bhdtv\b/i.test(norm)) source = "HDTV";
+  else if (/\bdvdrip\b/i.test(norm)) source = "DVDRip";
+  else if (/\b(?:camrip|hdcam|telesync|telecine|hdts|hdtc|predvd(?:rip)?|dvdscr|screener|cam|ts|tc)\b/i.test(norm)) {
+    source = "CAM";
+  }
 
   // Match Codec
   const codecMatch = norm.match(/\b(x265|h\.?265|hevc|x264|h\.?264|avc|av1|xvid)\b/i);

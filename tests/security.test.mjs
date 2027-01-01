@@ -183,7 +183,7 @@ test("/stream strips raw torboxApiKey, resolves WebDL via inner filename & bypas
       const streamJson = await streamRes.json();
       assert.equal(bypassUsed, true, "expected bypass_cache=true retry when cached mylist missed");
       assert.equal(streamJson.streams.length, 1, "expected exactly 1 stream (Paglu matched, Paglu 2 rejected)");
-      assert.equal(streamJson.streams[0].name, "TorBox WebDL [1440p]");
+      assert.equal(streamJson.streams[0].name, "TorBox WebDL [1440p] • ⚡⚡ Cached");
       assert.ok(streamJson.streams[0].title.includes("DupurMatinee"));
       const streamUrl = streamJson.streams[0].url;
       assert.ok(streamUrl.includes(`/${sealed}/play/webdl/901/0`), `unexpected stream url: ${streamUrl}`);
@@ -375,7 +375,7 @@ test("Gofile folder ID outer jobs resolve exact inner video file even inside mul
       assert.equal(res.status, 200);
       const data = await res.json();
       assert.equal(data.streams.length, 1);
-      assert.equal(data.streams[0].name, "TorBox WebDL [4K]");
+      assert.equal(data.streams[0].name, "TorBox WebDL [4K] • ⚡⚡ Cached");
       assert.ok(data.streams[0].url.includes("/play/webdl/888/0"), "must select matched file id 0 rather than larger decoy file id 1");
       assert.ok(data.streams[0].title.includes("WEBRip"));
       assert.ok(data.streams[0].title.includes("Hindi"));
@@ -503,9 +503,9 @@ test("Comprehensive cross-storage matrix (numeric titles, URL-encoded DDL, Usene
       assert.equal(movieRes.status, 200);
       const movieData = await movieRes.json();
       assert.equal(movieData.streams.length, 3);
-      assert.equal(movieData.streams[0].name, "TorBox WebDL [4K]");
-      assert.equal(movieData.streams[1].name, "TorBox Usenet [1080p]");
-      assert.equal(movieData.streams[2].name, "TorBox [720p]");
+      assert.equal(movieData.streams[0].name, "TorBox WebDL [4K] • ⚡⚡ Cached");
+      assert.equal(movieData.streams[1].name, "TorBox Usenet [1080p] • ⚡⚡ Cached");
+      assert.equal(movieData.streams[2].name, "TorBox [720p] • ⚡⚡ Cached");
 
       // Anime Season-1 episode without "S01E05" resolves via "- 05"
       const epRes = await realFetch(`${baseUrl}/${legacyToken}/stream/series/tt21209876:1:5.json`);
@@ -513,6 +513,92 @@ test("Comprehensive cross-storage matrix (numeric titles, URL-encoded DDL, Usene
       const epData = await epRes.json();
       assert.equal(epData.streams.length, 1);
       assert.ok(epData.streams[0].url.includes("/play/torrent/702/4"));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
+
+test("AIO-aligned preference sorting places BluRay/WEB-DL ahead of CAM/HDTS/PreDVD and orders by Resolution > Quality > Size > Visual > Audio", async () => {
+  const realFetch = globalThis.fetch;
+  const sealed = encryptConfig({ torboxApiKey: "tb-aio-sort-key" });
+
+  await withServer(async (baseUrl) => {
+    globalThis.fetch = async (input, init) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (urlStr.startsWith(baseUrl)) return realFetch(input, init);
+      if (urlStr.includes("/meta/movie/tt21357150.json")) {
+        return Response.json({
+          meta: { id: "tt21357150", name: "Avengers: Doomsday", year: "2026", releaseInfo: "2026" },
+        });
+      }
+      if (urlStr.includes("/usenet/mylist")) {
+        return Response.json({ success: true, data: [] });
+      }
+      if (urlStr.includes("/torrents/mylist")) {
+        return Response.json({
+          success: true,
+          data: [
+            {
+              // Should rank LAST even though auto-tagged with [tt21357150] and labeled 1080p HDCAM
+              id: 101,
+              name: "Avengers.Doomsday.2026.1080p.HDCAM.x264 [tt21357150].mkv",
+              size: 4_000_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.1080p.HDCAM.x264 [tt21357150].mkv", size: 4_000_000_000 }],
+            },
+            {
+              // Lower res WEB-DL should STILL rank ABOVE 1080p HDCAM/PreDVD
+              id: 102,
+              name: "Avengers.Doomsday.2026.720p.WEB-DL.AAC.2.0.x264.mkv",
+              size: 1_500_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.720p.WEB-DL.AAC.2.0.x264.mkv", size: 1_500_000_000 }],
+            },
+          ],
+        });
+      }
+      if (urlStr.includes("/webdl/mylist")) {
+        return Response.json({
+          success: true,
+          data: [
+            {
+              // Same 1080p resolution, WEBRip (< WEB-DL), smaller size
+              id: 201,
+              name: "Avengers.Doomsday.2026.1080p.WEBRip.AAC.2.0.x264.mkv",
+              size: 2_500_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.1080p.WEBRip.AAC.2.0.x264.mkv", size: 2_500_000_000 }],
+            },
+            {
+              // Best quality (1080p WEB-DL > WEBRip) + DV + Atmos
+              id: 202,
+              name: "Avengers.Doomsday.2026.1080p.WEB-DL.DV.Atmos.DDP5.1.HEVC.x265.mkv",
+              size: 6_000_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.1080p.WEB-DL.DV.Atmos.DDP5.1.HEVC.x265.mkv", size: 6_000_000_000 }],
+            },
+            {
+              // PreDVD/HDTS CAM must stay at bottom alongside HDCAM
+              id: 203,
+              name: "Avengers.Doomsday.2026.1080p.HDTS.PreDVD.x264.mkv",
+              size: 5_000_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.1080p.HDTS.PreDVD.x264.mkv", size: 5_000_000_000 }],
+            },
+          ],
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    };
+
+    try {
+      const res = await realFetch(`${baseUrl}/${sealed}/stream/movie/tt21357150.json`);
+      assert.equal(res.status, 200);
+      const { streams } = await res.json();
+      assert.equal(streams.length, 5);
+      // 1. 1080p WEB-DL -> 2. 1080p WEBRip -> 3. 720p WEB-DL -> 4. 1080p PreDVD/HDTS (larger) -> 5. 1080p HDCAM
+      assert.ok(streams[0].url.includes("/play/webdl/202/0"), "expected 1080p WEB-DL DV Atmos first");
+      assert.ok(streams[1].url.includes("/play/webdl/201/0"), "expected 1080p WEBRip second");
+      assert.ok(streams[2].url.includes("/play/torrent/102/0"), "expected 720p WEB-DL ahead of CAMs");
+      assert.ok(streams[3].url.includes("/play/webdl/203/0"), "expected CAMs at bottom (ordered by size)");
+      assert.ok(streams[4].url.includes("/play/torrent/101/0"), "expected smaller HDCAM last despite [tt...] tag");
+      assert.equal(streams[0].name, "TorBox WebDL [1080p] • ⚡⚡ Cached");
     } finally {
       globalThis.fetch = realFetch;
     }
