@@ -85,7 +85,7 @@ Stremio / Nuvio Client
    - Automatically synchronizes **Torrents** (`/torrents/mylist`), **Web Downloads / DDL** (`/webdl/mylist`), and **Usenet** (`/usenet/mylist`) in parallel via `Promise.allSettled`.
    - Single-file web downloads are automatically synthesized into a virtual files array for universal handling.
 2. **Deterministic Scene Parser (`src/parser.ts`):**
-   - Deterministic parser extracts `cleanTitle`, `season`, `episode`, `resolution` (`4K`, `1440p`, `1080p`, `720p`, `480p`), `source`, `codec`, `bitDepth`, `hdrFormats`, `audioFormats`, `channels`, `languages`, and explicit `[tt...]` / `[tmdb-...]` IDs, while stripping bracketed portal/domain wrappers.
+   - Deterministic parser extracts `cleanTitle`, `season`, `episode`, `resolution` (`4K`, `1440p`, `1080p`, `720p` allowed; `480p`/`<= 576p` excluded at stream emission), `source`, `codec`, `bitDepth`, `hdrFormats`, `audioFormats`, `channels`, `languages`, and explicit `[tt...]` / `[tmdb-...]` IDs, while stripping bracketed portal/domain wrappers.
    - `titlesMatch()`: Normalizes punctuation, strips articles (`the`), converts Roman numerals, enforces sequel-number parity (e.g., `Title` !== `Title 2`), and requires year/ID parity before auto-tagging.
    - `isSampleOrJunk()`: Filters out `sample.mkv`, trailers, featurettes, `.nfo`, and files $< 80\text{ MB}$.
 3. **Dynamic Stream Labeling & Permalinks:**

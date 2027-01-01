@@ -77,9 +77,10 @@ Stream responses are formatted dynamically following modern community standards 
 - **Torrents:** `TorBox [4K] • ⚡⚡ Cached`, `TorBox [1080p] • ⚡⚡ Cached`
 - **Usenet:** `TorBox Usenet [4K] • ⚡⚡ Cached`, `TorBox Usenet [1080p] • ⚡⚡ Cached`
 
-### Preference Sorting Order (AIO-Aligned)
-When multiple TorBox cloud matches exist for the same title, results are sorted deterministically:
-`Watchable Digital/Disc Releases > CAM/TS/PreDVD` → **Cached (`100%`)** → **SeaDex** → **Resolution** (`4K` > `1440p` > `1080p` > `720p` > `480p`) → **Quality** (`REMUX` > `BluRay` > `WEB-DL` > `WEBRip` > `HDRip` > `HDTV/DVDRip` > `CAM`) → **Size** → **Match & Codec Score** → **Visual Tag** (`DV` > `HDR10+` > `HDR10` > `HDR`) → **Bitrate Estimate** → **Audio Tag** (`Atmos` > `TrueHD` > `DTS-HD MA` > `DDP` > `DTS` > `FLAC` > `AC3` > `AAC/Opus`) → **Language** (`Multi/Dual` richness).
+### Preference Sorting Order (AIO-Aligned) & Quality Floor (`>= 720p`)
+- **Minimum Resolution Policy:** Only streams at **`720p` and above** (`4K` / `2160p`, `1440p`, `1080p`, `720p`) are served. Low-resolution files (`576p`, `480p`, `360p`, `240p`, `144p`, `SD`) are automatically excluded.
+- **Sorting Order:** When multiple TorBox cloud matches exist for the same title, results are sorted deterministically:
+  `Watchable Digital/Disc Releases > CAM/TS/PreDVD` → **Cached (`100%`)** → **SeaDex** → **Resolution** (`4K` > `1440p` > `1080p` > `720p`) → **Quality** (`REMUX` > `BluRay` > `WEB-DL` > `WEBRip` > `HDRip` > `HDTV/DVDRip` > `CAM`) → **Size** → **Match & Codec Score** → **Visual Tag** (`DV` > `HDR10+` > `HDR10` > `HDR`) → **Bitrate Estimate** → **Audio Tag** (`Atmos` > `TrueHD` > `DTS-HD MA` > `DDP` > `DTS` > `FLAC` > `AC3` > `AAC/Opus`) → **Language** (`Multi/Dual` richness).
 
 ### Multi-Line Description Template
 ```text

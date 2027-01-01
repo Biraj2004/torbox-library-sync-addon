@@ -581,6 +581,25 @@ test("AIO-aligned preference sorting places BluRay/WEB-DL ahead of CAM/HDTS/PreD
               size: 5_000_000_000,
               files: [{ id: 0, name: "Avengers.Doomsday.2026.1080p.HDTS.PreDVD.x264.mkv", size: 5_000_000_000 }],
             },
+            {
+              // 480p and 360p (<= 480p / < 720p) must be strictly blocked
+              id: 204,
+              name: "Avengers.Doomsday.2026.480p.WEB-DL.x264.mkv",
+              size: 600_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.480p.WEB-DL.x264.mkv", size: 600_000_000 }],
+            },
+            {
+              id: 205,
+              name: "Avengers.Doomsday.2026.360p.WEBRip.mp4",
+              size: 350_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.360p.WEBRip.mp4", size: 350_000_000 }],
+            },
+            {
+              id: 206,
+              name: "Avengers.Doomsday.2026.576p.DVDRip.mkv",
+              size: 900_000_000,
+              files: [{ id: 0, name: "Avengers.Doomsday.2026.576p.DVDRip.mkv", size: 900_000_000 }],
+            },
           ],
         });
       }
@@ -591,7 +610,7 @@ test("AIO-aligned preference sorting places BluRay/WEB-DL ahead of CAM/HDTS/PreD
       const res = await realFetch(`${baseUrl}/${sealed}/stream/movie/tt21357150.json`);
       assert.equal(res.status, 200);
       const { streams } = await res.json();
-      assert.equal(streams.length, 5);
+      assert.equal(streams.length, 5, "expected 480p/360p/576p (< 720p) to be filtered out cleanly");
       // 1. 1080p WEB-DL -> 2. 1080p WEBRip -> 3. 720p WEB-DL -> 4. 1080p PreDVD/HDTS (larger) -> 5. 1080p HDCAM
       assert.ok(streams[0].url.includes("/play/webdl/202/0"), "expected 1080p WEB-DL DV Atmos first");
       assert.ok(streams[1].url.includes("/play/webdl/201/0"), "expected 1080p WEBRip second");

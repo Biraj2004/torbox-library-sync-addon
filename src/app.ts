@@ -461,14 +461,21 @@ const MATCH_TIER_SCORE: Record<MatchTier, number> = {
   "yearless-exact": 10,
 };
 
+const BLOCKED_LOW_RESOLUTIONS = new Set(["576p", "540p", "480p", "360p", "240p", "144p", "sd"]);
+
+function isResolutionAllowed(res?: string): boolean {
+  if (!res) return true;
+  return !BLOCKED_LOW_RESOLUTIONS.has(res.toLowerCase());
+}
+
 function rankResolution(res?: string): number {
   switch (res) {
     case "4K": return 5;
     case "1440p": return 4;
-    case "1080p": return 3;
+    case "1080p":
+    case "1080i": return 3;
     case "720p": return 2;
-    case "480p": return 1;
-    default: return 0;
+    default: return 1;
   }
 }
 
@@ -576,12 +583,16 @@ function buildSortedStreamEntry(opts: {
   baseOrigin: string;
   configSegment?: string;
   bingieTag: string;
-}): { stream: Stream; rank: StreamSortRank } {
+}): { stream: Stream; rank: StreamSortRank } | null {
   const { torrent, file, rawFileName, tier, baseOrigin, configSegment, bingieTag } = opts;
   const cleanFileName = extractCleanFileName(rawFileName);
   const parsed = parseRelease(cleanFileName);
   const parentParsed = parseRelease(torrent.name);
-  const resolution = parsed.resolution || parentParsed.resolution || "1080p";
+  const explicitResolution = parsed.resolution || parentParsed.resolution;
+  if (!isResolutionAllowed(explicitResolution)) {
+    return null;
+  }
+  const resolution = explicitResolution || "1080p";
 
   const typeBadge =
     torrent.mediaType === "webdl" ? "WebDL" : torrent.mediaType === "usenet" ? "Usenet" : "";
@@ -694,34 +705,32 @@ async function handleStream(
       const file = matchedFile ?? pickMainMovieFile(torrent);
       if (!file) continue;
 
-      unsortedStreams.push(
-        buildSortedStreamEntry({
-          torrent,
-          file,
-          rawFileName: file.short_name || file.name || torrent.name,
-          tier,
-          baseOrigin,
-          configSegment,
-          bingieTag: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}`,
-        }),
-      );
+      const entry = buildSortedStreamEntry({
+        torrent,
+        file,
+        rawFileName: file.short_name || file.name || torrent.name,
+        tier,
+        baseOrigin,
+        configSegment,
+        bingieTag: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}`,
+      });
+      if (entry) unsortedStreams.push(entry);
     } else if (type === "series" && reqIds.season !== undefined && reqIds.episode !== undefined) {
       const file = matchTorboxFileForEpisode(torrent, reqIds.season, reqIds.episode);
       if (!file) continue;
 
       const sNum = String(reqIds.season).padStart(2, "0");
       const eNum = String(reqIds.episode).padStart(2, "0");
-      unsortedStreams.push(
-        buildSortedStreamEntry({
-          torrent,
-          file,
-          rawFileName: file.short_name || file.name || `${torrent.name} S${sNum}E${eNum}`,
-          tier,
-          baseOrigin,
-          configSegment,
-          bingieTag: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}-s${sNum}`,
-        }),
-      );
+      const entry = buildSortedStreamEntry({
+        torrent,
+        file,
+        rawFileName: file.short_name || file.name || `${torrent.name} S${sNum}E${eNum}`,
+        tier,
+        baseOrigin,
+        configSegment,
+        bingieTag: `torbox-${torrent.mediaType || "torrent"}-${torrent.id}-s${sNum}`,
+      });
+      if (entry) unsortedStreams.push(entry);
     }
   }
 

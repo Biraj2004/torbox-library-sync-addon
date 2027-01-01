@@ -389,8 +389,10 @@ export function parseRelease(rawName: string): ParsedRelease {
   }
   const year = selectedYear?.val;
 
-  // Match Resolution (including 1440p / 2K / QHD)
-  const resMatch = norm.match(/\b(2160p|4k|uhd|1440p|2k|qhd|1080p|1080i|720p|480p|576p)\b/i);
+  // Match Resolution (including 1440p / 2K / QHD and sub-720p SD formats)
+  const resMatch =
+    norm.match(/\b(2160p|4k|uhd|1440p|2k|qhd|1080p|1080i|720p|576p|540p|480p|360p|240p|144p)\b/i) ||
+    norm.match(/\b(sd)\b(?!r)/i);
   let resolution: string | undefined;
   if (resMatch) {
     const rawRes = resMatch[1].toLowerCase();
@@ -398,6 +400,8 @@ export function parseRelease(rawName: string): ParsedRelease {
       resolution = "4K";
     } else if (rawRes === "2k" || rawRes === "qhd") {
       resolution = "1440p";
+    } else if (rawRes === "sd") {
+      resolution = "480p";
     } else {
       resolution = rawRes;
     }
