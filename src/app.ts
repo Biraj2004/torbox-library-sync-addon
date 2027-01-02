@@ -53,8 +53,8 @@ function buildManifest(configured: boolean): Manifest {
     name: ADDON_NAME,
     description:
       "Instant personal TorBox cloud streamer for Stremio and Nuvio. Plays your cached Torrents, Web Downloads, and Usenet media with multi-signal metadata matching.",
-    logo: "https://torbox-library-sync-addon.vercel.app/logo.svg",
-    background: "https://torbox-library-sync-addon.vercel.app/og-image.png",
+    logo: "https://torbox-library-sync-addon.vercel.app/logo.png",
+    background: "https://torbox-library-sync-addon.vercel.app/addon-background.png",
     catalogs: [],
     resources: ["stream"],
     types: ["movie", "series"],
@@ -772,6 +772,7 @@ app.use((req, res, next) => {
   if (!isSensitiveApi) {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
   }
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -783,6 +784,8 @@ app.use((req, res, next) => {
     );
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
+  } else {
+    res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
   }
   next();
 });
@@ -796,28 +799,37 @@ const candidatePublicDirs = [
 ];
 const publicDir = candidatePublicDirs.find((dir) => fs.existsSync(dir)) || path.join(process.cwd(), "public");
 
-app.use(express.static(publicDir, { index: false }));
+app.use(express.static(publicDir, {
+  index: false,
+  setHeaders: (res, filePath) => {
+    if (/\.(?:png|svg|ico|webmanifest)$/i.test(filePath)) {
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      res.setHeader("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    }
+  },
+}));
 
 // Explicit high-priority asset routes with correct MIME types
 app.get("/favicon.svg", (_req, res) => {
-  res.type("image/svg+xml").sendFile(path.join(publicDir, "favicon.svg"));
+  res.type("image/svg+xml").sendFile(path.join(publicDir, "favicon.svg"), { cacheControl: false });
 });
 
 app.get("/favicon.ico", (_req, res) => {
   const icoPath = path.join(publicDir, "favicon.ico");
   if (fs.existsSync(icoPath)) {
-    res.sendFile(icoPath);
+    res.sendFile(icoPath, { cacheControl: false });
   } else {
-    res.type("image/svg+xml").sendFile(path.join(publicDir, "favicon.svg"));
+    res.type("image/svg+xml").sendFile(path.join(publicDir, "favicon.svg"), { cacheControl: false });
   }
 });
 
 app.get("/logo.svg", (_req, res) => {
-  res.type("image/svg+xml").sendFile(path.join(publicDir, "logo.svg"));
+  res.type("image/svg+xml").sendFile(path.join(publicDir, "logo.svg"), { cacheControl: false });
 });
 
 app.get("/site.webmanifest", (_req, res) => {
-  res.type("application/manifest+json").sendFile(path.join(publicDir, "site.webmanifest"));
+  res.type("application/manifest+json").sendFile(path.join(publicDir, "site.webmanifest"), { cacheControl: false });
 });
 
 app.get("/robots.txt", (_req, res) => {
@@ -833,6 +845,7 @@ app.get("/:config/favicon.ico", (_req, res) => res.redirect("/favicon.ico"));
 app.get("/:config/favicon.svg", (_req, res) => res.redirect("/favicon.svg"));
 app.get("/:config/logo.svg", (_req, res) => res.redirect("/logo.svg"));
 app.get("/:config/logo.png", (_req, res) => res.redirect("/logo.png"));
+app.get("/:config/addon-background.png", (_req, res) => res.redirect("/addon-background.png"));
 app.get("/:config/og-image.png", (_req, res) => res.redirect("/og-image.png"));
 
 app.get("/", (_req, res) => res.redirect(301, "/configure"));

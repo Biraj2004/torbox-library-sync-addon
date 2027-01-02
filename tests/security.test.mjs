@@ -624,3 +624,40 @@ test("AIO-aligned preference sorting places BluRay/WEB-DL ahead of CAM/HDTS/PreD
     }
   });
 });
+
+test("manifest uses PNG logo + lightweight addon-background with cross-origin asset cache headers", async () => {
+  const sealed = encryptConfig({ torboxApiKey: "tb-asset-test-key" });
+  const prevEnvKey = process.env.TORBOX_API_KEY;
+  await withServer(async (baseUrl) => {
+    try {
+      delete process.env.TORBOX_API_KEY;
+      const unconfiguredManifest = await fetch(`${baseUrl}/manifest.json`);
+      assert.equal(unconfiguredManifest.status, 200);
+      const unconfiguredBody = await unconfiguredManifest.json();
+      assert.equal(unconfiguredBody.logo, "https://torbox-library-sync-addon.vercel.app/logo.png");
+      assert.equal(unconfiguredBody.background, "https://torbox-library-sync-addon.vercel.app/addon-background.png");
+      assert.deepEqual(unconfiguredBody.behaviorHints, { configurable: true, configurationRequired: true });
+    } finally {
+      process.env.TORBOX_API_KEY = prevEnvKey;
+    }
+
+    const sealedManifest = await fetch(`${baseUrl}/${sealed}/manifest.json`);
+    assert.equal(sealedManifest.status, 200);
+    assert.equal(sealedManifest.headers.get("cross-origin-resource-policy"), "cross-origin");
+    const sealedBody = await sealedManifest.json();
+    assert.deepEqual(sealedBody.behaviorHints, { configurable: true, configurationRequired: false });
+
+    for (const assetPath of ["/logo.png", "/addon-background.png"]) {
+      const res = await fetch(`${baseUrl}${assetPath}`);
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "image/png");
+      assert.equal(res.headers.get("access-control-allow-origin"), "*");
+      assert.equal(res.headers.get("cross-origin-resource-policy"), "cross-origin");
+      assert.equal(res.headers.get("cache-control"), "public, max-age=86400, stale-while-revalidate=604800");
+    }
+
+    const scopedBg = await fetch(`${baseUrl}/${sealed}/addon-background.png`, { redirect: "manual" });
+    assert.equal(scopedBg.status, 302);
+    assert.equal(scopedBg.headers.get("location"), "/addon-background.png");
+  });
+});

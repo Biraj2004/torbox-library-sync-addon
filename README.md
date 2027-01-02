@@ -234,7 +234,8 @@ The repository includes high-resolution, pixel-perfect brand assets ready for so
 
 | Asset | Format | Dimensions | Purpose |
 | :--- | :--- | :--- | :--- |
-| [`public/logo.png`](public/logo.png) | PNG | 512 × 512 | Square edge-to-edge vibrant blue isometric logo mark |
+| [`public/logo.png`](public/logo.png) | PNG | 512 × 512 | Square edge-to-edge vibrant blue isometric logo mark (`manifest.logo`) |
+| [`public/addon-background.png`](public/addon-background.png) | PNG | 1920 × 1080 | Lightweight dark obsidian-blue atmospheric addon backdrop (`manifest.background`) |
 | [`public/logo-black-white.png`](public/logo-black-white.png) | PNG | 512 × 512 | Square edge-to-edge dark monochrome variant |
 | [`public/og-image.png`](public/og-image.png) | PNG | 1200 × 630 | Open Graph / Twitter social sharing preview banner |
 | [`public/logo.svg`](public/logo.svg) | SVG | Vector | Scalable vector logo mark with rounded squircle container |

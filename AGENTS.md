@@ -138,7 +138,8 @@ Stremio / Nuvio Client
 | [`api/index.ts`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/api/index.ts) | Vercel Serverless Function entry point exporting the Express app. |
 | [`Dockerfile`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/Dockerfile) | Production-grade multi-stage Docker build for self-hosting with unprivileged user. |
 | [`docker-compose.yml`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/docker-compose.yml) | Ready-to-run container compose configuration for home-lab servers. |
-| [`public/logo.png`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/public/logo.png) | 512x512 square edge-to-edge vibrant blue isometric logo mark. |
+| [`public/logo.png`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/public/logo.png) | 512x512 square edge-to-edge vibrant blue isometric logo mark (`manifest.logo`). |
+| [`public/addon-background.png`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/public/addon-background.png) | 1920x1080 lightweight dark obsidian-blue atmospheric backdrop (`manifest.background`). |
 | [`public/logo-black-white.png`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/public/logo-black-white.png) | 512x512 square edge-to-edge dark monochrome logo variant. |
 | [`public/og-image.png`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/public/og-image.png) | 1200x630 Open Graph / Twitter social media sharing banner. |
 | [`public/logo.svg`](file:///e:/01.%20GitHub%20Repo%20Projects/torbox-librarian-addon/public/logo.svg) | Master isometric vector mark with rounded container (85% canvas fill). |
